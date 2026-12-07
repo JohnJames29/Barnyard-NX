@@ -57,9 +57,7 @@ switch/
             └── Misc/
 ```
 
-**Important:** 
-\- Put in your game files inside the 'Data' folder.
-\- Launch through title override, not the Album, to ensure sufficient memory is available.
+**Important:** Launch through title override, not the Album, to ensure sufficient memory is available.
 
 ## 🔄 Updating
 
