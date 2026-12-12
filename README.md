@@ -51,41 +51,39 @@ part of a package, so updating keeps them.
 ## 🎮 Features
 
 - Original Barnyard gameplay, graphics, music, dialogue and sound effects.
-- Native ARM64 execution, OpenGL rendering.
-- Nintendo Switch controls and Switch button prompts.
-- Saving and loading, compatible with PC saves.
+- Native ARM64 execution with OpenGL rendering.
+- Nintendo Switch controls and Switch button prompts throughout the game.
+- Saving and loading, compatible with existing saves.
 - Automatic switching between 1080p docked and 720p handheld.
-- **Options → Language** (title screen): English (UK), English (US), Nederlands, Deutsch, Italiano, Español, Français,
-  as found in your game data. Voices and the attract movie fall back to English where the PC data has no localised version.
-- **Options → Graphics** (title screen and pause menu):
-  - Presets: Performance, Original (default), Enhanced and Custom; Restore Defaults.
-  - Frame rate limit: 30 FPS (default) or 60 FPS.
-  - FPS counter, render distance (75–150%) and grass detail.
-  - Internal resolution: 100%, 83% or 67%.
-  - Anisotropic texture filtering (up to 16x) and 4x MSAA.
+- Seven selectable languages, depending on your installed game files: English (UK), English (US), Nederlands, Deutsch,
+  Italiano, Español and Français.
+- Graphics settings menu:
+  - Performance, Original, Enhanced and Custom presets.
+  - Selectable 30 FPS and 60 FPS limits.
+  - Optional FPS counter.
+  - Adjustable render distance, grass detail and internal resolution.
+  - Anisotropic filtering up to 16x and 4x MSAA.
 
 ## 🚀 Performance
 
-Tested on a Nintendo Switch OLED at stock clocks. **No overclocking required.**
+Tested on Nintendo Switch OLED.
 
-- **Original preset (default): 30 FPS** at native 1080p docked and 720p handheld, with original graphical quality.
-- **Enhanced preset:** mostly 30 FPS, with drops to 20–25 FPS in more demanding areas.
-- **60 FPS limit:** optional. It may not hold 60 FPS, and 60 FPS is not a performance target.
+| Graphics preset | GPU clock | Performance |
+|---|---|---|
+| Original (30 FPS limit) | Stock | Stable 30 FPS |
+| Original (60 FPS limit) | Stock | 40–52 FPS, occasionally 60 |
+| Original | 537 MHz | Stable 60 FPS |
+| Enhanced | Stock | Mostly 30 FPS, occasional drops to 20–25 FPS |
+| Enhanced | 614 MHz | Stable 30 FPS |
 
-Enhanced, the 60 FPS limit and the higher individual settings may reduce performance. Original is the recommended
-setting.
+CPU and RAM remained at stock frequencies during the GPU-only overclock tests.
 
-## 📝 Known issues
-
-- Some loading cards show faint traces where the original keyboard prompts were replaced.
-- Render distance above 100% adds only a little, because the game's fog hides distant objects.
-- Russian is not supported yet (the game's fonts have no Cyrillic characters).
-
-More: [`docs/known-issues.md`](docs/known-issues.md).
+Overclocking is optional. Original graphics at 30 FPS remains the recommended default.
 
 ## 📋 Changelog
 
-See [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Latest: **0.92.0**, with the Graphics and Language options and a web installer.
+See [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Latest: **0.92.0**, with graphics settings, language selection, improved Switch
+button prompts and the web installer.
 
 ## 🔧 Building from source
 
@@ -106,10 +104,6 @@ This repository holds source code only. Some files from upstream OpenBarnyard ar
 
 The Windows PC reference build needs these from [OpenBarnyard](https://github.com/InfiniteC0re/OpenBarnyard). The Switch
 build does not.
-
-## 🗺️ Roadmap
-
-- Native deko3d renderer (planned, not started).
 
 ## ❤️ Credits
 
