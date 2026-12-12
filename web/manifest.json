@@ -1,0 +1,174 @@
+{
+	"version": "0.92.0",
+	"source": "https://github.com/JohnJames29/Barnyard-NX",
+	"files": [
+		{
+			"path": "release/Barnyard-NX.nro",
+			"target": "Barnyard-NX.nro",
+			"size": 13996731,
+			"sha256": "e976ffff3d71e5e8f83a2b2b3e85c264240c4f1a5597becfc61f39d3144e0a0d"
+		},
+		{
+			"path": "release/Data/Textures/Misc/PC_Arrow_Keys.tga",
+			"target": "Data/Textures/Misc/PC_Arrow_Keys.tga",
+			"size": 16402,
+			"sha256": "5a651ea7afe3e3c0525aca15e016f08fcb80be4fcc9d1da675974930ff6c8f85"
+		},
+		{
+			"path": "release/Data/Textures/Misc/gc_A.tga",
+			"target": "Data/Textures/Misc/gc_A.tga",
+			"size": 16402,
+			"sha256": "362ee2a4558fc1917d9054092e0652bd4c27325aa0d481efb2dd3b59685874c0"
+		},
+		{
+			"path": "release/Data/Textures/Misc/gc_A_sm.tga",
+			"target": "Data/Textures/Misc/gc_A_sm.tga",
+			"size": 16402,
+			"sha256": "362ee2a4558fc1917d9054092e0652bd4c27325aa0d481efb2dd3b59685874c0"
+		},
+		{
+			"path": "release/Data/Textures/Misc/gc_B.tga",
+			"target": "Data/Textures/Misc/gc_B.tga",
+			"size": 16402,
+			"sha256": "6196139830045b114cd516239112ae109ff8176b97954582c84a6045cec5c660"
+		},
+		{
+			"path": "release/Data/Textures/Misc/gc_B_sm.tga",
+			"target": "Data/Textures/Misc/gc_B_sm.tga",
+			"size": 16402,
+			"sha256": "6196139830045b114cd516239112ae109ff8176b97954582c84a6045cec5c660"
+		},
+		{
+			"path": "release/Data/Textures/Misc/gc_X.tga",
+			"target": "Data/Textures/Misc/gc_X.tga",
+			"size": 16402,
+			"sha256": "50fb0a239e285413069e8a9b80b47095faa9381ee2a1229fdf49cd4f6a2b48d9"
+		},
+		{
+			"path": "release/Data/Textures/Misc/gc_X_sm.tga",
+			"target": "Data/Textures/Misc/gc_X_sm.tga",
+			"size": 16402,
+			"sha256": "50fb0a239e285413069e8a9b80b47095faa9381ee2a1229fdf49cd4f6a2b48d9"
+		},
+		{
+			"path": "release/Data/Textures/Misc/gc_Y.tga",
+			"target": "Data/Textures/Misc/gc_Y.tga",
+			"size": 16402,
+			"sha256": "81778a637ca98245991e00b13b1d478474b0d5f20678ffea68986eaa69760f72"
+		},
+		{
+			"path": "release/Data/Textures/Misc/gc_Y_sm.tga",
+			"target": "Data/Textures/Misc/gc_Y_sm.tga",
+			"size": 16402,
+			"sha256": "81778a637ca98245991e00b13b1d478474b0d5f20678ffea68986eaa69760f72"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_circle.tga",
+			"target": "Data/Textures/Misc/ps2_circle.tga",
+			"size": 16402,
+			"sha256": "6196139830045b114cd516239112ae109ff8176b97954582c84a6045cec5c660"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_circle_big.tga",
+			"target": "Data/Textures/Misc/ps2_circle_big.tga",
+			"size": 16402,
+			"sha256": "6196139830045b114cd516239112ae109ff8176b97954582c84a6045cec5c660"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_circle_big_lit.tga",
+			"target": "Data/Textures/Misc/ps2_circle_big_lit.tga",
+			"size": 16402,
+			"sha256": "6196139830045b114cd516239112ae109ff8176b97954582c84a6045cec5c660"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_circle_big_old.tga",
+			"target": "Data/Textures/Misc/ps2_circle_big_old.tga",
+			"size": 16402,
+			"sha256": "6196139830045b114cd516239112ae109ff8176b97954582c84a6045cec5c660"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_cross.tga",
+			"target": "Data/Textures/Misc/ps2_cross.tga",
+			"size": 16402,
+			"sha256": "362ee2a4558fc1917d9054092e0652bd4c27325aa0d481efb2dd3b59685874c0"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_cross_big.tga",
+			"target": "Data/Textures/Misc/ps2_cross_big.tga",
+			"size": 16402,
+			"sha256": "362ee2a4558fc1917d9054092e0652bd4c27325aa0d481efb2dd3b59685874c0"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_cross_big_lit.tga",
+			"target": "Data/Textures/Misc/ps2_cross_big_lit.tga",
+			"size": 16402,
+			"sha256": "362ee2a4558fc1917d9054092e0652bd4c27325aa0d481efb2dd3b59685874c0"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_cross_big_old.tga",
+			"target": "Data/Textures/Misc/ps2_cross_big_old.tga",
+			"size": 16402,
+			"sha256": "362ee2a4558fc1917d9054092e0652bd4c27325aa0d481efb2dd3b59685874c0"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_squ.tga",
+			"target": "Data/Textures/Misc/ps2_squ.tga",
+			"size": 16402,
+			"sha256": "50fb0a239e285413069e8a9b80b47095faa9381ee2a1229fdf49cd4f6a2b48d9"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_squ_big.tga",
+			"target": "Data/Textures/Misc/ps2_squ_big.tga",
+			"size": 16402,
+			"sha256": "50fb0a239e285413069e8a9b80b47095faa9381ee2a1229fdf49cd4f6a2b48d9"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_squ_big_lit.tga",
+			"target": "Data/Textures/Misc/ps2_squ_big_lit.tga",
+			"size": 16402,
+			"sha256": "50fb0a239e285413069e8a9b80b47095faa9381ee2a1229fdf49cd4f6a2b48d9"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_squ_big_old.tga",
+			"target": "Data/Textures/Misc/ps2_squ_big_old.tga",
+			"size": 16402,
+			"sha256": "50fb0a239e285413069e8a9b80b47095faa9381ee2a1229fdf49cd4f6a2b48d9"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_tri.tga",
+			"target": "Data/Textures/Misc/ps2_tri.tga",
+			"size": 16402,
+			"sha256": "81778a637ca98245991e00b13b1d478474b0d5f20678ffea68986eaa69760f72"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_tri_big.tga",
+			"target": "Data/Textures/Misc/ps2_tri_big.tga",
+			"size": 16402,
+			"sha256": "81778a637ca98245991e00b13b1d478474b0d5f20678ffea68986eaa69760f72"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_tri_big_lit.tga",
+			"target": "Data/Textures/Misc/ps2_tri_big_lit.tga",
+			"size": 16402,
+			"sha256": "81778a637ca98245991e00b13b1d478474b0d5f20678ffea68986eaa69760f72"
+		},
+		{
+			"path": "release/Data/Textures/Misc/ps2_tri_big_old.tga",
+			"target": "Data/Textures/Misc/ps2_tri_big_old.tga",
+			"size": 16402,
+			"sha256": "81778a637ca98245991e00b13b1d478474b0d5f20678ffea68986eaa69760f72"
+		},
+		{
+			"path": "release/licenses/OpenBarnyard-License.md",
+			"target": "licenses/OpenBarnyard-License.md",
+			"size": 1151,
+			"sha256": "64b4ec4e41ea0d1269a4dc73096d36b22ab131ce70a854ec61d6d3193e3a768f"
+		},
+		{
+			"path": "release/licenses/Kenney-Input-Prompts-CC0.txt",
+			"target": "licenses/Kenney-Input-Prompts-CC0.txt",
+			"size": 708,
+			"sha256": "ca2f58f80f903512119da5828868199478119818cd7ecffb303d625cb74cbb5a"
+		}
+	]
+}

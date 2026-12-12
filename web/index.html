@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barnyard-NX Installer</title>
+<meta name="description" content="Unofficial installer for Barnyard-NX, a fan-made Nintendo Switch port of Barnyard (2006). Builds the installation from your own PC game files, in your browser.">
+<link rel="icon" href="icon.jpg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="sign">
+	<img src="icon.jpg" alt="Barnyard-NX icon" width="112" height="112">
+	<div>
+		<h1>Barnyard-NX Installer</h1>
+		<p class="sub">Unofficial fan project &middot; version <span id="version">…</span></p>
+	</div>
+</header>
+
+<main>
+<section class="board notice">
+	<p><strong>Disclaimer.</strong> Barnyard-NX is an unofficial, non-commercial fan project. It is not affiliated with, endorsed or
+	sponsored by Nintendo, THQ Nordic, Paramount, Nickelodeon or Blue Tongue Entertainment. You need your own legally obtained
+	copy of Barnyard (2006) for Windows PC. No game files are hosted here.</p>
+	<p><strong>Your files stay on your computer.</strong> The installer reads your game files and builds the package inside your
+	browser. Nothing is uploaded.</p>
+</section>
+
+<section class="board">
+	<h2><span class="step">1</span> What do you want to do?</h2>
+	<label class="choice"><input type="radio" name="mode" value="full" checked>
+		<span><strong>Install or update with my game files</strong><br>
+		For a new installation, or to refresh the game files. Builds the program and your game data into one package.</span></label>
+	<label class="choice"><input type="radio" name="mode" value="update">
+		<span><strong>Update the program only</strong><br>
+		Barnyard-NX is already on the SD card with its <code>Data</code> folder. Only the program and its small extra files change.</span></label>
+	<p class="hint">Saves (<code>Save</code>) and graphics settings (<code>graphics.ini</code>) are never part of the package, so updates keep them.</p>
+</section>
+
+<section class="board" id="sourceBox">
+	<h2><span class="step">2</span> Select your Barnyard PC folder</h2>
+	<p>Pick the folder where Barnyard is installed (it contains a <code>Data</code> folder), or the <code>Data</code> folder itself.
+	A typical location is <code>C:\Program Files (x86)\THQ\Barnyard</code>. A copy on a USB stick or another drive works too.</p>
+	<label class="button wood" for="folder">Choose folder…</label>
+	<input type="file" id="folder" webkitdirectory directory multiple hidden>
+	<p class="hint">Your browser may ask whether to “upload” the files. That is its standard wording for letting this page read them; they are not sent anywhere.</p>
+	<div id="report" hidden></div>
+</section>
+
+<section class="board" id="outputBox">
+	<h2><span class="step" id="outStep">3</span> Create the installation</h2>
+	<div class="buttons">
+		<button class="button wood" id="zipBtn" disabled>Download ZIP</button>
+		<button class="button wood" id="sdBtn" disabled hidden>Write to SD card</button>
+	</div>
+	<p class="hint" id="sdHint" hidden><strong>Write to SD card</strong> (Chrome and Edge) copies the files straight to the card:
+	choose the root of the SD card. Game files already on the card with the same size are kept, which makes updates quick.</p>
+	<div id="progress" hidden><div class="bar"><div id="barFill"></div></div><p id="progressText"></p></div>
+	<div id="done" hidden></div>
+</section>
+
+<section class="board">
+	<h2>Installing on the Switch</h2>
+	<ol>
+		<li>Extract the ZIP to the root of your microSD card (or use <em>Write to SD card</em>). You get
+		<code>switch/Barnyard-NX/Barnyard-NX.nro</code> and <code>switch/Barnyard-NX/Data/</code>.</li>
+		<li>When asked about existing files, replace them. Your saves in <code>switch/Barnyard-NX/Save</code> are not touched.</li>
+		<li>Start Barnyard-NX from the Homebrew Menu. Use title takeover (hold R while starting a game) for the full memory the game needs.</li>
+	</ol>
+	<p class="hint">Problems? The game writes <code>switch/Barnyard-NX/Barnyard-NX.log</code>. Include it when you report an issue.</p>
+</section>
+</main>
+
+<footer>
+	<p>Barnyard-NX is built on <a href="https://github.com/InfiniteC0re/OpenBarnyard">OpenBarnyard</a> by InfiniteC0re, AdventureT and contributors,
+	a decompilation of Barnyard and the TOSHI 2.0 engine by Blue Tongue Entertainment. Toshi is owned by THQ Nordic.
+	Switch button glyphs by <a href="https://kenney.nl">Kenney</a> (CC0). Port by JohnJames.</p>
+	<p>Non-commercial. Barnyard is a trademark of its respective owners. <a id="sourceLink" href="#">Source code and license</a>.</p>
+</footer>
+<script src="zip.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

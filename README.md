@@ -1,94 +1,131 @@
 # 🐄 Barnyard-NX
 
-**Unofficial Nintendo Switch homebrew port of Barnyard (2006)**, featuring **30 FPS gameplay, native 1080p docked and 720p handheld resolution, and Nintendo Switch controls!**
-
 ## ⚠️ Disclaimer
 
-Barnyard-NX is an unofficial fan-made Nintendo Switch port and is not affiliated with, authorized by, or endorsed by Nintendo or the original game's rights holders.
+Barnyard-NX is an unofficial, fan-made Nintendo Switch homebrew port of Barnyard (2006). It is not affiliated with,
+authorized by or endorsed by Nintendo, THQ Nordic, Paramount, Nickelodeon, Blue Tongue Entertainment or any other
+rights holder of the original game.
 
-All original game assets, characters, trademarks, and intellectual property belong to their respective owners.
-
-Users must provide their own lawfully obtained original PC game files.
+All original game assets, characters, trademarks and intellectual property belong to their respective owners. No game
+files are included in this repository, its releases or the installer website. You must provide your own lawfully
+obtained copy of the Windows PC version of Barnyard (2006).
 
 **BARNYARD-NX IS FREE AND NOT FOR SALE.**
 
-## 🎮 Features
+---
 
-- Original Barnyard gameplay on Nintendo Switch.
-- Native ARM64 execution based on OpenBarnyard.
-- Nintendo Switch controller support.
-- Switch-style button prompts.
-- Original game graphics, music, dialogue, and sound effects.
-- Saving and loading game progress.
-- Automatic resolution switching between docked and handheld modes.
-- OpenGL rendering.
+**Native Nintendo Switch port of Barnyard (2006)**, built on the [OpenBarnyard](https://github.com/InfiniteC0re/OpenBarnyard)
+decompilation: 30 FPS gameplay at native 1080p docked and 720p handheld, Nintendo Switch controls, and optional graphics
+settings.
 
-## 🚀 Performance
+## 📥 Install with the web installer
 
-Barnyard-NX runs natively on Nintendo Switch using the OpenBarnyard decompilation and OpenGL renderer.
+**➡️ [Barnyard-NX Installer](https://johnjames29.github.io/Barnyard-NX/)** (community site, not an official product)
 
-- **30 FPS** at native 720p handheld and 1080p docked.
-- **No overclocking required!**
-- Smooth gameplay with original graphical quality.
-- Automatic docked and handheld resolution switching.
+1. Open the installer in Chrome, Edge, Firefox or Safari on a computer.
+2. Select the folder of your Barnyard PC installation (the one containing `Data`), or the `Data` folder itself.
+3. The installer checks your files and builds the package **in your browser**. Nothing is uploaded.
+4. Download the ZIP and extract it to the root of your microSD card, or use **Write to SD card** in Chrome or Edge.
+5. Hold **R** while starting a game to open the Homebrew Menu (title takeover, needed for enough memory), then start Barnyard-NX.
 
-**Tested on a Nintendo Switch OLED at stock clocks, with no noticeable graphical issues during hardware testing.**
-
-## 📥 Installation
-
-**You must provide your own original Windows PC game files of Barnyard (2006). Game assets are not included in this release.**
-
-1. Download the latest Barnyard-NX release from the Releases page.
-2. Extract the ZIP file.
-3. Copy the `switch` folder to your Nintendo Switch microSD card.
-4. Copy the `Data` folder from your original PC game installation into `/switch/Barnyard-NX/`.
-5. Merge the folders, preserving the included replacement textures.
-6. Open the Homebrew Menu by holding R while launching a game.
-7. Launch Barnyard-NX.
-
-### Folder Structure
+The result on the SD card:
 
 ```
 switch/
 └── Barnyard-NX/
     ├── Barnyard-NX.nro
-    └── Data/
-        └── Textures/
-            └── Misc/
+    ├── Data/            your game files, plus Data/Textures/Misc (Switch button glyphs)
+    ├── licenses/
+    ├── Save/            created by the game
+    └── graphics.ini     created when you change graphics settings
 ```
 
-**Important:** Launch through title override, not the Album, to ensure sufficient memory is available.
+Regional and patched PC copies are accepted. The installer checks the essential files and file formats rather than exact
+checksums, separates warnings from real problems, and lists the languages found.
 
 ## 🔄 Updating
 
-1. Download the latest Barnyard-NX release.
-2. Extract the ZIP file.
-3. Copy the updated files to your existing installation.
+Use the installer again. Choose **Update the program only** if your `Data` folder is already on the SD card; the package
+then holds only the program and its small extra files. Saves (`Save`) and graphics settings (`graphics.ini`) are never
+part of a package, so updating keeps them.
 
-**Important:** Preserve your original game files and save progress when updating.
+## 🎮 Features
 
-## 🔧 Building from Source
+- Original Barnyard gameplay, graphics, music, dialogue and sound effects.
+- Native ARM64 execution, OpenGL rendering.
+- Nintendo Switch controls and Switch button prompts.
+- Saving and loading, compatible with PC saves.
+- Automatic switching between 1080p docked and 720p handheld.
+- **Options → Language** (title screen): English (UK), English (US), Nederlands, Deutsch, Italiano, Español, Français,
+  as found in your game data. Voices and the attract movie fall back to English where the PC data has no localised version.
+- **Options → Graphics** (title screen and pause menu):
+  - Presets: Performance, Original (default), Enhanced and Custom; Restore Defaults.
+  - Frame rate limit: 30 FPS (default) or 60 FPS.
+  - FPS counter, render distance (75–150%) and grass detail.
+  - Internal resolution: 100%, 83% or 67%.
+  - Anisotropic texture filtering (up to 16x) and 4x MSAA.
 
-The source code, dependencies, and build instructions are available with the release.
+## 🚀 Performance
 
-Refer to `docs/building.md` for detailed compilation instructions.
+Tested on a Nintendo Switch OLED at stock clocks. **No overclocking required.**
 
-## 📝 Known Issues
+- **Original preset (default): 30 FPS** at native 1080p docked and 720p handheld, with original graphical quality.
+- **Enhanced preset:** mostly 30 FPS, with drops to 20–25 FPS in more demanding areas.
+- **60 FPS limit:** optional. It may not hold 60 FPS, and 60 FPS is not a performance target.
 
-- Some original keyboard or controller prompts may remain.
+Enhanced, the 60 FPS limit and the higher individual settings may reduce performance. Original is the recommended
+setting.
+
+## 📝 Known issues
+
+- Some loading cards show faint traces where the original keyboard prompts were replaced.
+- Render distance above 100% adds only a little, because the game's fog hides distant objects.
+- Russian is not supported yet (the game's fonts have no Cyrillic characters).
+
+More: [`docs/known-issues.md`](docs/known-issues.md).
+
+## 📋 Changelog
+
+See [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Latest: **0.92.0**, with the Graphics and Language options and a web installer.
+
+## 🔧 Building from source
+
+The Switch build needs devkitPro (devkitA64, libnx, `switch-cmake`, `switch-sdl2`, `switch-mesa`, `switch-glad`):
+
+```sh
+cmake -S nx -B build-switch-final -G 'Unix Makefiles' -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake -DCMAKE_BUILD_TYPE=Release -DBNX_FINAL=ON
+make -C build-switch-final Barnyard-NX_nro
+```
+
+Details: [`docs/building.md`](docs/building.md). The installer site is in [`web/`](web/README.md).
+
+This repository holds source code only. Some files from upstream OpenBarnyard are left out:
+- prebuilt third-party binaries: the Bink, FMOD and DirectX redistributables and libraries, and the Windows developer tools;
+- the DirectX 8.1 and Bink SDKs;
+- the BYWinterMod content;
+- the decompilation progress data.
+
+The Windows PC reference build needs these from [OpenBarnyard](https://github.com/InfiniteC0re/OpenBarnyard). The Switch
+build does not.
+
+## 🗺️ Roadmap
+
+- Native deko3d renderer (planned, not started).
 
 ## ❤️ Credits
 
-This project uses [OpenBarnyard](https://github.com/InfiniteC0re/OpenBarnyard) as the foundation for the Nintendo Switch version.
-
-Full credit for the original decompilation goes to the OpenBarnyard developers and contributors.
-
-Special thanks to the Nintendo Switch homebrew community and everyone who contributed to the tools and resources that made this project possible.
+- **Barnyard** (2006) by Blue Tongue Entertainment, published by THQ. The TOSHI engine is owned by THQ Nordic.
+- **[OpenBarnyard](https://github.com/InfiniteC0re/OpenBarnyard)** decompilation by InfiniteC0re, AdventureT and contributors:
+  the foundation of this port, including its portable FMOD and Bink implementations.
+- **Switch button glyphs:** [Kenney](https://kenney.nl) Input Prompts (CC0).
+- **Homebrew tools:** devkitPro, libnx, SDL2 and Mesa for Switch, and the Switch homebrew community.
+- The installer website takes ideas from Chansey's installer for its Switch ports. It shares no code with it.
+- **Nintendo Switch port:** JohnJames.
 
 ## 📜 License
 
-Barnyard-NX retains the original OpenBarnyard non-commercial licensing terms and applicable third-party licenses.
+Barnyard-NX keeps the OpenBarnyard license ([`License.md`](License.md)): **non-commercial use only**, credit to the
+original developers and decompilation authors, and no distribution of game assets. Third-party components keep their own
+licenses. The installer website (`web/`) is MIT licensed.
 
----
-
-**Enjoy Barnyard on Nintendo Switch! 🐄🐷**
+The upstream OpenBarnyard README is kept in [`docs/OpenBarnyard-README.md`](docs/OpenBarnyard-README.md).
