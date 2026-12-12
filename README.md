@@ -20,8 +20,7 @@ settings.
 
 ## 📥 Install with the web installer
 
-**➡️ [Barnyard-NX Installer](https://johnjames29.github.io/Barnyard-NX/)** (community site, not an official product)
-
+**➡️ [Barnyard-NX Installer](https://johnjames29.github.io/Barnyard-NX/)**
 1. Open the installer in Chrome, Edge, Firefox or Safari on a computer.
 2. Select the folder of your Barnyard PC installation (the one containing `Data`), or the `Data` folder itself.
 3. The installer checks your files and builds the package **in your browser**. Nothing is uploaded.
