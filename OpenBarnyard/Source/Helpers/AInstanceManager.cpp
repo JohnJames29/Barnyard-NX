@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Render/ARenderer.h"
 #include "AInstanceManager.h"
 #include "AOptions.h"
 #include "Assets/AKeyFrameLibraryManager.h"
@@ -43,6 +44,44 @@ static TMatrix44 s_mInstanceTransform = {
 };
 
 constexpr TFLOAT INSTANCE_RENDER_DISTANCE_MULTIPLIER = 1.2f;
+
+#ifdef TOSHI_SKU_SWITCH
+#  include "Platform/Switch/TSwitch.h"
+
+// Barnyard-NX: the static instances' visibility test reads, for every instance and every frame, its locator, its
+// model's render distance and every visible locator section's range. These don't change between frames, so they are
+// gathered once into one packed array in the list's order: the bounding sphere exactly as FillRenderList_Visible
+// builds it, and the index of the locator section that holds the instance. Then the per-frame loop only reads that
+// array, and does the same tests in the same order with the same floats, so the render lists are identical.
+// deko3d.ini packedcull=0 uses the original loop, packedcull=2 runs both every frame and logs any difference.
+namespace
+{
+constexpr TUINT16 BNXCULL_NO_SECTION   = 0xFFFF;
+constexpr TINT    BNXCULL_MAX_SECTIONS = 1024;
+
+struct BnxCullInstance
+{
+	TSphere                               oSphere;
+	AInstanceManager::StaticInstanceEntry* pEntry;
+	TUINT16                               uiSection; // locator VIS section, BNXCULL_NO_SECTION for none
+};
+
+BnxCullInstance              s_aBnxCull[ AInstanceManager::MAX_INSTANCES ];
+TINT                         s_iBnxCullCount     = 0;
+TBOOL                        s_bBnxCullValid     = TFALSE; // built, and the sections don't overlap
+TUINT32                      s_uiBnxCullVersion  = 1;      // changed whenever the instances or models change
+TUINT32                      s_uiBnxCullBuilt    = 0;
+const ATerrainLocatorList*   s_pBnxCullLocators  = TNULL;
+const void*                  s_pBnxCullVISHeader = TNULL;
+TINT                         s_iBnxCullNumVIS    = -1;
+TINT                         s_iBnxCullMode      = -1; // packedcull: 0 off, 1 on, 2 verify, 3 alternate for timing
+TUINT32                      s_uiBnxCullMismatches = 0;
+} // namespace
+
+#  define BNX_CULL_CHANGED() ( s_uiBnxCullVersion++ )
+#else
+#  define BNX_CULL_CHANGED()
+#endif
 
 // $Barnyard: FUNCTION 005dfd10
 AInstanceManager::ACollisionObjectModelNode::ACollisionObjectModelNode()
@@ -97,6 +136,7 @@ AInstanceManager::~AInstanceManager()
 // $Barnyard: FUNCTION 005e1e80
 TBOOL AInstanceManager::LoadModels( TINT a_iInstanceLibIndex, TINT a_iNumModels, TUINT* a_pModelIndices, TBOOL a_bCreateCollisionModelNodes, TBOOL a_bCreateCollisionModelInstances, TINT a_iNumCollisionModelNodes )
 {
+	BNX_CULL_CHANGED();
 #ifdef BARNYARD_COMMUNITY_PATCH
 	ms_uiVersion++;
 #endif
@@ -250,6 +290,7 @@ void AInstanceManager::DestroyDynamicInstances()
 // $Barnyard: FUNCTION 005e1ae0
 void AInstanceManager::Reset()
 {
+	BNX_CULL_CHANGED();
 #ifdef BARNYARD_COMMUNITY_PATCH
 	ms_uiVersion++;
 #endif
@@ -346,6 +387,7 @@ TBOOL AInstanceManager::Render()
 		if ( m_pDynamicInstances ) FillRenderList_Visible( m_llUsedDynamicInstances, matModelView, s_aRenderList, iRenderListSize, TTRUE );
 	}
 
+	BNX_SUB_START( uiBnxTick );
 	const TUINT uiOldClipFlags = pRenderContext->GetClipFlags();
 
 	// Calculate light direction matrices
@@ -401,6 +443,7 @@ TBOOL AInstanceManager::Render()
 			pRenderContext->SetClipFlags( m_aInstanceVisMasks[ pRenderList - s_aRenderList ] );
 			pRenderContext->SetModelViewMatrix( pRenderList->matTransform );
 
+			BNX_COUNT( BNXCOUNT_INSTANCE_MESHES, pLOD->iNumMeshes );
 			for ( TINT k = 0; k < pLOD->iNumMeshes; k++ )
 			{
 				pLOD->ppMeshes[ k ]->Render();
@@ -415,6 +458,7 @@ TBOOL AInstanceManager::Render()
 	pRenderContext->SetClipFlags( uiOldClipFlags );
 	pRenderContext->SetAlphaBlend( 1.0f );
 	pRenderContext->SetModelViewMatrix( matModelView );
+	BNX_SUB( BNXSUB_INST_PACKETS, uiBnxTick );
 	return TTRUE;
 }
 
@@ -422,6 +466,7 @@ TBOOL AInstanceManager::Render()
 // $BarnyardWiiJP: FUNCTION 8037463c
 void AInstanceManager::CreateInstances( ATerrainLocatorList* a_pLocatorList )
 {
+	BNX_CULL_CHANGED();
 #ifdef BARNYARD_COMMUNITY_PATCH
 	ms_uiVersion++;
 #endif
@@ -942,6 +987,8 @@ void AInstanceManager::FillRenderList_Visible( const Toshi::T2SList<StaticInstan
 	ATerrainLocatorList* pLocatorList            = pTerrainInterface->GetLocatorList();
 	TINT                 iLocatorsNumVISSections = pLocatorList->GetNumVISSections();
 
+	BNX_SUB_START( uiBnxTick );
+
 	// Collect info about the locators we should render
 	constexpr TUINT MAX_SECTIONS = 64;
 
@@ -999,6 +1046,7 @@ void AInstanceManager::FillRenderList_Visible( const Toshi::T2SList<StaticInstan
 	}
 
 	TASSERT( uiNumSectionsToRender < MAX_SECTIONS );
+	BNX_SUB( BNXSUB_INST_SECTIONS, uiBnxTick );
 
 	//-----------------------------------------------------------------------------
 	// 2. Fill the render list
@@ -1011,80 +1059,250 @@ void AInstanceManager::FillRenderList_Visible( const Toshi::T2SList<StaticInstan
 	const TMatrix44& matViewWorld   = pRenderContext->GetViewWorldMatrix();
 	TVector4         vecCameraPos   = matViewWorld.GetTranslation();
 
-	T2_FOREACH( a_rcInstanceList, it )
-	{
-		const TUINT uiLocatorIndex = it->uiLocatorIndex;
+	// The tests of one instance in a visible section, and its entry in the render list. FALSE when the list is full
+	auto TestAndAddInstance = [ & ]( StaticInstanceEntry* a_pEntry, const TSphere& vecInstanceBounding ) -> TBOOL {
+		BNX_COUNT( BNXCOUNT_INSTANCES_TESTED, 1 );
+		const TFLOAT flInstanceDistanceSq = TVector4::DistanceSq( vecInstanceBounding.AsVector4(), vecCameraPos );
 
-		TUINT uiNumRenderedSections = 0;
-		for ( TUINT i = 0; i < uiNumSectionsToRender; i++ )
+		if ( flInstanceDistanceSq < flMaxRenderDistanceSq )
 		{
-			const SectionRenderData& rSectionData = aSectionRenderData[ i ];
+			BNX_COUNT( BNXCOUNT_INSTANCES_IN_RANGE, 1 );
+			TINT iLODIndex = flInstanceDistanceSq >= flLOD0DistanceSq ? 1 : 0;
 
-			if ( uiLocatorIndex >= rSectionData.uiStart && uiLocatorIndex < rSectionData.uiEnd )
+			const TBOOL bVisibleInFrustum = pRenderContext->CullSphereToFrustumSimple( vecInstanceBounding, pRenderContext->GetWorldPlanes(), 6 );
+			if ( bVisibleInFrustum )
 			{
-				// Skip all other sections if rendered the required number
-				if ( uiNumRenderedSections >= uiNumSectionsToRender ) break;
+				BNX_COUNT( BNXCOUNT_INSTANCES_DRAWN, 1 );
+				TMatrix44 matLocatorLocalTransform;
 
-				const TVector3* pInstancePosition = ( a_bDynamic ) ? &TSTATICCAST( DynamicInstanceEntry, it.Get() )->matTransform.GetTranslation3() : &it->pLocatorList->GetLocator( it->uiLocatorIndex )->vecPosition;
+				if ( a_bDynamic )
+					matLocatorLocalTransform = TSTATICCAST( DynamicInstanceEntry, a_pEntry )->matTransform;
+				else
+					a_pEntry->pLocatorList->GetLocator( a_pEntry->uiLocatorIndex )->GetMatrix( matLocatorLocalTransform );
 
-				// Check whether the instance is visible
-				TSphere vecInstanceBounding(
+				if ( a_rNumInstances >= MAX_RENDERED_INSTANCES ) return TFALSE;
+
+				// Collect light sources
+				Toshi::TLightIDList oLightList;
+				AGlowViewport::GetSingleton()->GetInfluencingLightIDs( vecInstanceBounding, oLightList );
+
+				// Store data about the instance
+				m_aInstanceVisMasks[ a_rNumInstances ] = 0x3F; // clip flags: all six frustum planes
+				m_aInstanceFlags[ a_rNumInstances ]    = a_pEntry->uiPackedScaleYaw >> 4;
+				m_aInstanceLightIDs[ a_rNumInstances ] = oLightList[ 0 ];
+
+				const TINT   iModelSlot     = ( a_pEntry->uiModelIndex * MAX_NUM_LODS ) + iLODIndex;
+				const TFLOAT flLocatorScale = ( a_pEntry->uiPackedScaleYaw & 0b1111 ) * 0.2f;
+
+				// Scale and apply global transform
+				TMatrix44 matLocatorTransform;
+				matLocatorTransform.Multiply( s_mInstanceTransform, matLocatorLocalTransform );
+				matLocatorTransform.Scale( flLocatorScale, flLocatorScale, flLocatorScale );
+
+				// Add to the render list, applying world transform
+				RenderListEntry* pRenderListEntry = &a_pOutRenderData[ a_rNumInstances++ ];
+				pRenderListEntry->matTransform.Multiply( a_rcWorldTransform, matLocatorTransform );
+				pRenderListEntry->pNext = m_pModelsRenderLists[ iModelSlot ];
+
+				m_pModelsRenderLists[ iModelSlot ] = pRenderListEntry;
+			}
+		}
+
+		return TTRUE;
+	};
+
+	// The original loop: every instance against every visible section's locator range
+	auto FillOriginal = [ & ]() {
+		T2_FOREACH( a_rcInstanceList, it )
+		{
+			const TUINT uiLocatorIndex = it->uiLocatorIndex;
+
+			TUINT uiNumRenderedSections = 0;
+			for ( TUINT i = 0; i < uiNumSectionsToRender; i++ )
+			{
+				const SectionRenderData& rSectionData = aSectionRenderData[ i ];
+
+				if ( uiLocatorIndex >= rSectionData.uiStart && uiLocatorIndex < rSectionData.uiEnd )
+				{
+					// Skip all other sections if rendered the required number
+					if ( uiNumRenderedSections >= uiNumSectionsToRender ) break;
+
+					const TVector3* pInstancePosition = ( a_bDynamic ) ? &TSTATICCAST( DynamicInstanceEntry, it.Get() )->matTransform.GetTranslation3() : &it->pLocatorList->GetLocator( it->uiLocatorIndex )->vecPosition;
+
+					// Check whether the instance is visible
+					TSphere vecInstanceBounding(
+					    pInstancePosition->x,
+					    -pInstancePosition->z,
+					    pInstancePosition->y,
+					    INSTANCE_RENDER_DISTANCE_MULTIPLIER * m_pModels[ it->uiModelIndex ].pManagedModel->GetModel()->GetRenderDistance()
+					);
+
+					// Models 44 and 45 of the instance library get a bigger visibility radius
+					if ( it->uiModelIndex == 44 || it->uiModelIndex == 45 )
+						vecInstanceBounding.GetRadius() *= 1.75f;
+
+					if ( !TestAndAddInstance( it.Get(), vecInstanceBounding ) ) return;
+				}
+			}
+		}
+	};
+
+#ifdef TOSHI_SKU_SWITCH
+	if ( s_iBnxCullMode < 0 )
+	{
+		s_iBnxCullMode = Switch_GetIniInt( "packedcull", 1 );
+		Switch_LogDiagnostic( "packedcull", "mode %d\n", s_iBnxCullMode );
+	}
+
+	if ( !a_bDynamic && s_iBnxCullMode != 0 && iLocatorsNumVISSections <= BNXCULL_MAX_SECTIONS )
+	{
+		const void* pVISHeader = iLocatorsNumVISSections > 0 ? (const void*)pLocatorList->GetVISHeader() : TNULL;
+
+		// (Re)build the packed array when the instances, the models or the terrain's locator sections changed
+		if ( s_uiBnxCullBuilt != s_uiBnxCullVersion || s_pBnxCullLocators != pLocatorList || s_pBnxCullVISHeader != pVISHeader ||
+		     s_iBnxCullNumVIS != iLocatorsNumVISSections )
+		{
+			s_uiBnxCullBuilt    = s_uiBnxCullVersion;
+			s_pBnxCullLocators  = pLocatorList;
+			s_pBnxCullVISHeader = pVISHeader;
+			s_iBnxCullNumVIS    = iLocatorsNumVISSections;
+			s_iBnxCullCount     = 0;
+			s_bBnxCullValid     = TTRUE;
+
+			T2_FOREACH( a_rcInstanceList, it )
+			{
+				BnxCullInstance& rCull = s_aBnxCull[ s_iBnxCullCount++ ];
+
+				const TVector3* pInstancePosition = &it->pLocatorList->GetLocator( it->uiLocatorIndex )->vecPosition;
+				rCull.oSphere = TSphere(
 				    pInstancePosition->x,
 				    -pInstancePosition->z,
 				    pInstancePosition->y,
 				    INSTANCE_RENDER_DISTANCE_MULTIPLIER * m_pModels[ it->uiModelIndex ].pManagedModel->GetModel()->GetRenderDistance()
 				);
 
-				// Models 44 and 45 of the instance library get a bigger visibility radius
 				if ( it->uiModelIndex == 44 || it->uiModelIndex == 45 )
-					vecInstanceBounding.GetRadius() *= 1.75f;
+					rCull.oSphere.GetRadius() *= 1.75f;
 
-				const TFLOAT flInstanceDistanceSq = TVector4::DistanceSq( vecInstanceBounding.AsVector4(), vecCameraPos );
+				rCull.pEntry    = it.Get();
+				rCull.uiSection = BNXCULL_NO_SECTION;
 
-				if ( flInstanceDistanceSq < flMaxRenderDistanceSq )
+				// The one section whose range holds the locator; an instance in two ranges would be drawn twice by the
+				// original loop, which the packed array can't express, so then the original loop is used
+				for ( TINT i = 0; i < iLocatorsNumVISSections; i++ )
 				{
-					TINT iLODIndex = flInstanceDistanceSq >= flLOD0DistanceSq ? 1 : 0;
-
-					const TBOOL bVisibleInFrustum = pRenderContext->CullSphereToFrustumSimple( vecInstanceBounding, pRenderContext->GetWorldPlanes(), 6 );
-					if ( bVisibleInFrustum )
+					const ATerrainLocatorVISSection* pSection = &pLocatorList->GetVISHeader()->pSections[ i ];
+					if ( it->uiLocatorIndex >= pSection->uiFirstLocator && it->uiLocatorIndex < pSection->uiFirstLocator + pSection->uiNumLocators )
 					{
-						TMatrix44 matLocatorLocalTransform;
-
-						if ( a_bDynamic )
-							matLocatorLocalTransform = TSTATICCAST( DynamicInstanceEntry, it.Get() )->matTransform;
-						else
-							it->pLocatorList->GetLocator( it->uiLocatorIndex )->GetMatrix( matLocatorLocalTransform );
-
-						if ( a_rNumInstances >= MAX_RENDERED_INSTANCES ) return;
-
-						// Collect light sources
-						Toshi::TLightIDList oLightList;
-						AGlowViewport::GetSingleton()->GetInfluencingLightIDs( vecInstanceBounding, oLightList );
-
-						// Store data about the instance
-						m_aInstanceVisMasks[ a_rNumInstances ] = 0x3F; // clip flags: all six frustum planes
-						m_aInstanceFlags[ a_rNumInstances ]    = it->uiPackedScaleYaw >> 4;
-						m_aInstanceLightIDs[ a_rNumInstances ] = oLightList[ 0 ];
-
-						const TINT   iModelSlot     = ( it->uiModelIndex * MAX_NUM_LODS ) + iLODIndex;
-						const TFLOAT flLocatorScale = ( it->uiPackedScaleYaw & 0b1111 ) * 0.2f;
-
-						// Scale and apply global transform
-						TMatrix44 matLocatorTransform;
-						matLocatorTransform.Multiply( s_mInstanceTransform, matLocatorLocalTransform );
-						matLocatorTransform.Scale( flLocatorScale, flLocatorScale, flLocatorScale );
-
-						// Add to the render list, applying world transform
-						RenderListEntry* pRenderListEntry = &a_pOutRenderData[ a_rNumInstances++ ];
-						pRenderListEntry->matTransform.Multiply( a_rcWorldTransform, matLocatorTransform );
-						pRenderListEntry->pNext = m_pModelsRenderLists[ iModelSlot ];
-
-						m_pModelsRenderLists[ iModelSlot ] = pRenderListEntry;
+						if ( rCull.uiSection != BNXCULL_NO_SECTION ) s_bBnxCullValid = TFALSE;
+						rCull.uiSection = TUINT16( i );
 					}
 				}
 			}
+
+			Switch_LogDiagnostic( "packedcull", "%d static instances, %d locator sections%s\n", s_iBnxCullCount, iLocatorsNumVISSections,
+			                      s_bBnxCullValid ? "" : ", overlapping sections: original loop" );
+		}
+
+		if ( s_bBnxCullValid )
+		{
+			// Which locator sections are drawn this frame, as gathered above
+			TBOOL abSectionVisible[ BNXCULL_MAX_SECTIONS ];
+			for ( TINT i = 0; i < iLocatorsNumVISSections; i++ )
+			{
+				const ATerrainLocatorVISSection* pSection = &pLocatorList->GetVISHeader()->pSections[ i ];
+				abSectionVisible[ i ]                     = TFALSE;
+				for ( TUINT k = 0; k < uiNumSectionsToRender; k++ )
+					if ( aSectionRenderData[ k ].uiStart == pSection->uiFirstLocator && aSectionRenderData[ k ].uiEnd == pSection->uiFirstLocator + pSection->uiNumLocators )
+						abSectionVisible[ i ] = TTRUE;
+			}
+
+			auto FillPacked = [ & ]() {
+				const BnxCullInstance* pCull    = s_aBnxCull;
+				const BnxCullInstance* pCullEnd = s_aBnxCull + s_iBnxCullCount;
+
+				for ( ; pCull != pCullEnd; pCull++ )
+				{
+					if ( iLocatorsNumVISSections != 0 && ( pCull->uiSection == BNXCULL_NO_SECTION || !abSectionVisible[ pCull->uiSection ] ) )
+						continue;
+
+					if ( !TestAndAddInstance( pCull->pEntry, pCull->oSphere ) ) return;
+				}
+			};
+
+			if ( s_iBnxCullMode == 2 )
+			{
+				// Verify: the original into the real lists, then the packed loop from the same start, and compare
+				static RenderListEntry* s_apHeads[ 2 ][ 512 ];
+				static RenderListEntry  s_aEntries[ MAX_RENDERED_INSTANCES ];
+				static TUINT8           s_aMasks[ 3 ][ MAX_RENDERED_INSTANCES ];
+
+				const TINT iSlots = TMath::Min( m_iNumModels * MAX_NUM_LODS, 512 );
+				const TINT iStart = a_rNumInstances;
+				memcpy( s_apHeads[ 0 ], m_pModelsRenderLists, iSlots * sizeof( RenderListEntry* ) );
+
+				FillPacked();
+				const TINT iPackedEnd = a_rNumInstances;
+				memcpy( s_apHeads[ 1 ], m_pModelsRenderLists, iSlots * sizeof( RenderListEntry* ) );
+				memcpy( s_aEntries, a_pOutRenderData + iStart, ( iPackedEnd - iStart ) * sizeof( RenderListEntry ) );
+				memcpy( s_aMasks[ 0 ], m_aInstanceVisMasks + iStart, iPackedEnd - iStart );
+				memcpy( s_aMasks[ 1 ], m_aInstanceFlags + iStart, iPackedEnd - iStart );
+				memcpy( s_aMasks[ 2 ], m_aInstanceLightIDs + iStart, iPackedEnd - iStart );
+
+				a_rNumInstances = iStart;
+				memcpy( m_pModelsRenderLists, s_apHeads[ 0 ], iSlots * sizeof( RenderListEntry* ) );
+				FillOriginal();
+
+				const TBOOL bSame = a_rNumInstances == iPackedEnd && !memcmp( s_apHeads[ 1 ], m_pModelsRenderLists, iSlots * sizeof( RenderListEntry* ) ) &&
+				    !memcmp( s_aEntries, a_pOutRenderData + iStart, ( iPackedEnd - iStart ) * sizeof( RenderListEntry ) ) &&
+				    !memcmp( s_aMasks[ 0 ], m_aInstanceVisMasks + iStart, iPackedEnd - iStart ) &&
+				    !memcmp( s_aMasks[ 1 ], m_aInstanceFlags + iStart, iPackedEnd - iStart ) &&
+				    !memcmp( s_aMasks[ 2 ], m_aInstanceLightIDs + iStart, iPackedEnd - iStart );
+
+				static TUINT32 s_uiChecked = 0;
+				s_uiChecked++;
+				if ( !bSame ) s_uiBnxCullMismatches++;
+				if ( !bSame && s_uiBnxCullMismatches <= 10 )
+					Switch_LogDiagnostic( "packedcull", "MISMATCH at check %u: original %d instances, packed %d\n", s_uiChecked, a_rNumInstances - iStart, iPackedEnd - iStart );
+				if ( s_uiChecked % 600 == 0 )
+					Switch_LogDiagnostic( "packedcull", "verify: %u frames checked, %u mismatches\n", s_uiChecked, s_uiBnxCullMismatches );
+			}
+			else if ( s_iBnxCullMode == 3 )
+			{
+				// A/B timing in one run: the two loops take turns every 300 calls, so drift of the host or the clocks
+				// affects both alike
+				static TUINT64 s_aTicks[ 2 ];
+				static TUINT32 s_aCalls[ 2 ];
+				static TUINT32 s_uiCall = 0;
+				const TINT     iWhich   = ( s_uiCall++ / 300 ) & 1;
+
+				const TUINT64 uiStart = BnxTick();
+				if ( iWhich ) FillPacked();
+				else FillOriginal();
+				s_aTicks[ iWhich ] += BnxTick() - uiStart;
+				s_aCalls[ iWhich ]++;
+
+				if ( s_uiCall % 3000 == 0 )
+				{
+					Switch_LogDiagnostic( "packedcull", "A/B over %u calls: original %.3f ms, packed %.3f ms per call\n", s_uiCall,
+					                      s_aTicks[ 0 ] * 625.0 / 12.0 / 1e6 / s_aCalls[ 0 ], s_aTicks[ 1 ] * 625.0 / 12.0 / 1e6 / s_aCalls[ 1 ] );
+					s_aTicks[ 0 ] = s_aTicks[ 1 ] = 0;
+					s_aCalls[ 0 ] = s_aCalls[ 1 ] = 0;
+				}
+			}
+			else
+			{
+				FillPacked();
+			}
+
+			BNX_SUB( BNXSUB_INST_FILL, uiBnxTick );
+			return;
 		}
 	}
+#endif
+
+	FillOriginal();
+	BNX_SUB( BNXSUB_INST_FILL, uiBnxTick );
 }
 
 #ifdef BARNYARD_COMMUNITY_PATCH
@@ -1186,6 +1404,7 @@ void AInstanceManager::DestroyCollisionSets()
 // $Barnyard: FUNCTION 005e0f80
 void AInstanceManager::DestroyInstances( ATerrainLocatorList* a_pLocatorList )
 {
+	BNX_CULL_CHANGED();
 #ifdef BARNYARD_COMMUNITY_PATCH
 	ms_uiVersion++;
 #endif

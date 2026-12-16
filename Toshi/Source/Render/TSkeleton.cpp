@@ -1,5 +1,6 @@
 #include "ToshiPCH.h"
 #include "TSkeleton.h"
+#include "Toshi/TPrefetch.h"
 
 //-----------------------------------------------------------------------------
 // Enables memory debugging.
@@ -32,8 +33,11 @@ TSkeletonInstance* TSkeleton::CreateInstance( TBOOL a_bSetBasePose )
 		SetQInterpFn( m_eQuatLerpType );
 
 	auto               iAutoBoneCount = GetAutoBoneCount();
-	TSIZE              iAnimationSize = TAlignNumUp( iAutoBoneCount * sizeof( TAnimationBone ) + sizeof( TAnimation ) );
-	TSIZE              iInstanceSize  = sizeof( TSkeletonInstance ) + sizeof( TSkeletonInstanceBone ) * iAutoBoneCount + iAnimationSize * GetAnimationMaxCount();
+	// Barnyard-NX: TAnimation holds pointers, 8-byte aligned on ARM64. A bone is 92 bytes, so after an odd number of
+	// them (and with the default 4-byte rounding) the animations were only 4-byte aligned
+	TSIZE              iBonesSize     = TAlignNumUp( sizeof( TSkeletonInstanceBone ) * iAutoBoneCount, alignof( TAnimation ) );
+	TSIZE              iAnimationSize = TAlignNumUp( iAutoBoneCount * sizeof( TAnimationBone ) + sizeof( TAnimation ), alignof( TAnimation ) );
+	TSIZE              iInstanceSize  = sizeof( TSkeletonInstance ) + iBonesSize + iAnimationSize * GetAnimationMaxCount();
 	TSkeletonInstance* pInstance;
 
 	pInstance = TSTATICCAST( TSkeletonInstance, TMalloc( iInstanceSize ) );
@@ -45,7 +49,7 @@ TSkeletonInstance* TSkeleton::CreateInstance( TBOOL a_bSetBasePose )
 	pInstance->m_iOverlayAnimationCount = 0;
 	pInstance->m_eFlags                 = TSkeletonInstance::FLAGS_NONE;
 	pInstance->m_pBones                 = TREINTERPRETCAST( TSkeletonInstanceBone*, pInstance + 1 );
-	pInstance->m_pAnimations            = TREINTERPRETCAST( TAnimation*, pInstance->m_pBones + iAutoBoneCount );
+	pInstance->m_pAnimations            = TREINTERPRETCAST( TAnimation*, TREINTERPRETCAST( TUINT8*, pInstance->m_pBones ) + iBonesSize );
 	pInstance->m_fTotalWeight           = 0.0f;
 	pInstance->m_iLastUpdateStateFrame  = 0;
 	pInstance->m_iLastUpdateTimeFrame   = 0;
@@ -199,6 +203,14 @@ void TSkeletonInstance::UpdateState( TBOOL a_bForceUpdate )
 				{
 					auto pSeq     = m_pSkeleton->GetSequence( it->GetSequence() );
 					auto pSeqBone = pSeq->GetBone( i );
+
+					// The next bone's keys at the key this animation used last for it, where its search starts
+					if ( i + 1 < m_pSkeleton->GetAutoBoneCount() )
+					{
+						auto pNextSeqBone = pSeq->GetBone( i + 1 );
+						if ( pNextSeqBone->GetKeyCount() != 0 && *it->GetBone( i + 1 ) < pNextSeqBone->GetKeyCount() )
+							BNX_PREFETCH( pNextSeqBone->GetKey( *it->GetBone( i + 1 ) ) );
+					}
 
 					TINT iCurrentKeyframePos = TINT( ( it->GetSeqTime() / pSeq->GetDuration() ) * 65535 );
 

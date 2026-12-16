@@ -140,6 +140,9 @@ struct FSOUND_STREAM
 	TINT        iCachedBlock;
 	TBOOL       bWaiting; // its data is still loading, the mixer holds its position
 	TINT16      aiBlock[ BLOCK_FRAMES * 4 ];
+#ifdef TOSHI_SKU_SWITCH
+	struct STREAMREADAHEAD* pReadAhead; // the stream's data, read from the card ahead of the mixer (Switch)
+#endif
 
 	// What FSOUND_GetCurrentSample answers for a stream: captions are found by the name of the line
 	FSOUND_SAMPLE oCurrentSample;
@@ -177,10 +180,41 @@ static TFLOAT          s_afListener[ 3 ];
 static TFLOAT          s_afRight[ 3 ] = { 1.0f, 0.0f, 0.0f };
 static TUINT8          s_aOutputHandle[ 16 ];
 
+#ifdef TOSHI_SKU_SWITCH
+#  include <switch.h>
+#  include <atomic>
+#  include "Platform/Switch/TSwitch.h"
+#endif
+
+#if defined( TOSHI_SKU_SWITCH ) && !defined( TOSHI_FINAL )
+// Barnyard-NX: waits and reads of the sound code that took longer than a few milliseconds go to the log, with the
+// address they were made from (the console stalls of the game thread, 2026-12-16)
+static TUINT64 AudioTick() { return armGetSystemTick(); }
+
+static void AudioSlow( const char* a_szWhat, TUINT64 a_uiStart, const void* a_pFrom, const char* a_szName )
+{
+	const TUINT64 uiUs = armTicksToNs( armGetSystemTick() - a_uiStart ) / 1000;
+	if ( uiUs < 3000 ) return;
+	char szLine[ 256 ];
+	snprintf( szLine, sizeof( szLine ), "[audio] %s %.1f ms from %p%s%s\n", a_szWhat, uiUs / 1000.0f, a_pFrom, a_szName ? " " : "", a_szName ? a_szName : "" );
+	Switch_Log( szLine );
+}
+#  define AUDIO_TIMED_BEGIN() const TUINT64 uiAudioStart = AudioTick()
+#  define AUDIO_TIMED_END( WHAT, NAME ) AudioSlow( WHAT, uiAudioStart, __builtin_return_address( 0 ), NAME )
+#else
+#  define AUDIO_TIMED_BEGIN()
+#  define AUDIO_TIMED_END( WHAT, NAME )
+#endif
+
 class ScopedAudioLock
 {
 public:
-	ScopedAudioLock() { pthread_mutex_lock( &s_oMutex ); }
+	__attribute__( ( noinline ) ) ScopedAudioLock()
+	{
+		AUDIO_TIMED_BEGIN();
+		pthread_mutex_lock( &s_oMutex );
+		AUDIO_TIMED_END( "lock wait", TNULL );
+	}
 	~ScopedAudioLock() { pthread_mutex_unlock( &s_oMutex ); }
 };
 
@@ -360,6 +394,245 @@ static TBOOL IsMultichannel( const SampleInfo& a_rInfo )
 	return ( a_rInfo.uiMode & FSOUND_MULTICHANNEL ) != 0 || a_rInfo.iChannels > 2;
 }
 
+#ifdef TOSHI_SKU_SWITCH
+//-----------------------------------------------------------------------------
+// Barnyard-NX: stream read-ahead. The mixer used to read each block from the card under the audio lock, and a read
+// now and then takes 40-60 ms on the console: the game thread waited for the lock that long (2026-12-16). A thread
+// of its own reads the blocks ahead of the mixer, in chunks of about 32 KiB, into a few slots per stream; the mixer
+// only copies from them. Each slot carries a sequence tag (odd while it is being written) so the mixer never takes a
+// half-written block, and a stream is freed by the reader once it has been closed.
+//-----------------------------------------------------------------------------
+static constexpr TINT     READAHEAD_SLOTS       = 8;
+static constexpr TUINT32  READAHEAD_CHUNK_BYTES = 32 * 1024;
+
+struct STREAMREADAHEAD
+{
+	FSOUND_STREAM*       pStream;
+	TFile*               pFile;
+	std::atomic<TINT>    iWant;     // the chunk the mixer is in: (sub << 20) | chunk, -1 for none
+	std::atomic<TBOOL>   bClosed;   // the game closed the stream: the reader frees it
+	std::atomic<TUINT32> auiSeq[ READAHEAD_SLOTS ];
+	std::atomic<TINT>    aiTag[ READAHEAD_SLOTS ]; // (sub << 20) | chunk held, -1 for none
+	TUINT8*              pData;     // READAHEAD_SLOTS chunks
+	std::atomic<TUINT32> uiCopied;  // blocks the mixer took from the slots
+	std::atomic<TUINT32> uiStarved; // mixes it had to wait in after its first block (an audible gap)
+	TUINT32              uiLogged;
+	STREAMREADAHEAD*     pNext;
+};
+
+static Mutex            s_oReadAheadMutex; // the list only, never held across a read
+static STREAMREADAHEAD* s_pReadAheads;
+static Thread           s_oReadAheadThread;
+static TBOOL            s_bReadAheadThread;
+
+static TUINT32 StreamBlockBytes( const SampleInfo& a_rInfo )
+{
+	return ( a_rInfo.uiMode & FSOUND_IMAADPCM ) ? BLOCK_BYTES * a_rInfo.iChannels : BLOCK_FRAMES * a_rInfo.iChannels * sizeof( TINT16 );
+}
+
+static TUINT32 StreamChunkBlocks( const SampleInfo& a_rInfo )
+{
+	return TMath::Max( READAHEAD_CHUNK_BYTES / StreamBlockBytes( a_rInfo ), TUINT32( 1 ) );
+}
+
+static TUINT32 StreamChunks( const SampleInfo& a_rInfo )
+{
+	const TUINT32 uiBlocks = ( a_rInfo.uiLength + BLOCK_FRAMES - 1 ) / BLOCK_FRAMES;
+	return TMath::Max( ( uiBlocks + StreamChunkBlocks( a_rInfo ) - 1 ) / StreamChunkBlocks( a_rInfo ), TUINT32( 1 ) );
+}
+
+static void FreeReadAhead( STREAMREADAHEAD* a_pAhead )
+{
+	FSOUND_STREAM* pStream = a_pAhead->pStream;
+	if ( a_pAhead->pFile ) a_pAhead->pFile->Destroy();
+	TFree( a_pAhead->pData );
+	TFree( pStream->pSubs );
+	delete a_pAhead;
+	delete pStream;
+}
+
+// Reads one chunk the stream will need soon into a slot it doesn't need; TFALSE when it has all it needs
+static TBOOL ReadAheadOnce( STREAMREADAHEAD* a_pAhead )
+{
+	const TINT iWant = a_pAhead->iWant.load( std::memory_order_acquire );
+	if ( iWant < 0 ) return TFALSE;
+
+	FSOUND_STREAM*    pStream = a_pAhead->pStream;
+	const TINT        iSub    = iWant >> 20;
+	if ( iSub >= pStream->iNumSubs ) return TFALSE;
+	const SampleInfo& rInfo   = pStream->pSubs[ iSub ];
+	const TINT        iChunks = TINT( StreamChunks( rInfo ) );
+	TINT              iAhead  = TMath::Min( READAHEAD_SLOTS - 2, iChunks );
+
+	// The chunks wanted: the one before the mixer's (at a chunk's end the mixer reads both, the next frame is
+	// interpolated), its own and the ones after it (wrapping: streams loop), and the one its loop starts in
+	TINT aiWanted[ READAHEAD_SLOTS ];
+	for ( TINT i = 0; i < iAhead; i++ )
+		aiWanted[ i ] = ( iSub << 20 ) | ( ( ( iWant & 0xFFFFF ) + iChunks - 1 + i ) % iChunks );
+
+	const TINT iLoopChunk = ( iSub << 20 ) | TINT( ( rInfo.uiLoopStart / BLOCK_FRAMES ) / StreamChunkBlocks( rInfo ) % TUINT32( iChunks ) );
+	TBOOL      bLoopIn    = TFALSE;
+	for ( TINT i = 0; i < iAhead; i++ )
+		bLoopIn |= aiWanted[ i ] == iLoopChunk;
+	if ( !bLoopIn ) aiWanted[ iAhead++ ] = iLoopChunk;
+
+	auto IsWanted = [ & ]( TINT a_iTag ) {
+		for ( TINT i = 0; i < iAhead; i++ )
+			if ( aiWanted[ i ] == a_iTag ) return TTRUE;
+		return TFALSE;
+	};
+
+	for ( TINT i = 0; i < iAhead; i++ )
+	{
+		TBOOL bHeld = TFALSE;
+		for ( TINT k = 0; k < READAHEAD_SLOTS && !bHeld; k++ )
+			bHeld = a_pAhead->aiTag[ k ].load( std::memory_order_relaxed ) == aiWanted[ i ];
+		if ( bHeld ) continue;
+
+		TINT iSlot = -1;
+		for ( TINT k = 0; k < READAHEAD_SLOTS && iSlot < 0; k++ )
+			if ( !IsWanted( a_pAhead->aiTag[ k ].load( std::memory_order_relaxed ) ) ) iSlot = k;
+		if ( iSlot < 0 ) return TFALSE;
+
+		if ( !a_pAhead->pFile )
+		{
+			a_pAhead->pFile = TFile::Create( pStream->szPath );
+			if ( !a_pAhead->pFile ) return TFALSE;
+		}
+
+		const TUINT32 uiChunk  = TUINT32( aiWanted[ i ] & 0xFFFFF );
+		const TUINT32 uiBytes  = StreamChunkBlocks( rInfo ) * StreamBlockBytes( rInfo );
+		const TUINT32 uiOffset = pStream->uiBase + rInfo.uiOffset + uiChunk * uiBytes;
+		TUINT8*       pSlot    = a_pAhead->pData + iSlot * READAHEAD_CHUNK_BYTES;
+
+		a_pAhead->auiSeq[ iSlot ].fetch_add( 1, std::memory_order_acq_rel ); // odd: being written
+		a_pAhead->aiTag[ iSlot ].store( aiWanted[ i ], std::memory_order_relaxed );
+		AUDIO_TIMED_BEGIN();
+		a_pAhead->pFile->Seek( uiOffset, TSEEK_SET );
+		const TSIZE uiRead = a_pAhead->pFile->Read( pSlot, uiBytes );
+		AUDIO_TIMED_END( "stream read-ahead (no lock)", pStream->szPath );
+		if ( uiRead < uiBytes ) TUtil::MemClear( pSlot + uiRead, uiBytes - uiRead );
+		a_pAhead->auiSeq[ iSlot ].fetch_add( 1, std::memory_order_release );
+		return TTRUE;
+	}
+
+	return TFALSE;
+}
+
+static void ReadAheadThread( void* )
+{
+	for ( ;; )
+	{
+		TBOOL bRead = TFALSE;
+
+		STREAMREADAHEAD* pFree = TNULL;
+
+		mutexLock( &s_oReadAheadMutex );
+		STREAMREADAHEAD** ppAhead = &s_pReadAheads;
+		while ( STREAMREADAHEAD* pAhead = *ppAhead )
+		{
+			if ( pAhead->bClosed.load( std::memory_order_acquire ) )
+			{
+				*ppAhead      = pAhead->pNext;
+				pAhead->pNext = pFree;
+				pFree         = pAhead;
+				continue;
+			}
+			ppAhead = &pAhead->pNext;
+		}
+		STREAMREADAHEAD* apAheads[ 32 ];
+		TINT             iAheads = 0;
+		for ( STREAMREADAHEAD* p = s_pReadAheads; p && iAheads < 32; p = p->pNext )
+			apAheads[ iAheads++ ] = p;
+		mutexUnlock( &s_oReadAheadMutex );
+
+		while ( pFree )
+		{
+			STREAMREADAHEAD* pNext = pFree->pNext;
+			FreeReadAhead( pFree );
+			pFree = pNext;
+		}
+
+		// Only this thread frees a stream, so the ones listed stay valid while it reads
+		for ( TINT i = 0; i < iAheads; i++ )
+		{
+			STREAMREADAHEAD* p = apAheads[ i ];
+			if ( p->bClosed.load( std::memory_order_acquire ) ) continue;
+			bRead |= ReadAheadOnce( p );
+
+			const TUINT32 uiStarved = p->uiStarved.load( std::memory_order_relaxed );
+			if ( uiStarved != p->uiLogged )
+			{
+				char szLine[ 320 ];
+				snprintf( szLine, sizeof( szLine ), "[audio] stream starved %u times (%u blocks played): %s\n", uiStarved, p->uiCopied.load(), p->pStream->szPath );
+				Switch_Log( szLine );
+				p->uiLogged = uiStarved;
+			}
+		}
+
+		if ( !bRead ) svcSleepThread( 4000000 );
+	}
+}
+
+static void StartReadAhead( FSOUND_STREAM* a_pStream )
+{
+	STREAMREADAHEAD* pAhead = new STREAMREADAHEAD;
+	pAhead->pStream = a_pStream;
+	pAhead->pFile   = TNULL;
+	pAhead->iWant.store( -1 );
+	pAhead->bClosed.store( TFALSE );
+	pAhead->uiCopied.store( 0 );
+	pAhead->uiStarved.store( 0 );
+	pAhead->uiLogged = 0;
+	for ( TINT k = 0; k < READAHEAD_SLOTS; k++ )
+	{
+		pAhead->auiSeq[ k ].store( 0 );
+		pAhead->aiTag[ k ].store( -1 );
+	}
+	pAhead->pData       = TSTATICCAST( TUINT8, TMalloc( READAHEAD_SLOTS * READAHEAD_CHUNK_BYTES ) );
+	a_pStream->pReadAhead = pAhead;
+
+	mutexLock( &s_oReadAheadMutex );
+	pAhead->pNext = s_pReadAheads;
+	s_pReadAheads = pAhead;
+	if ( !s_bReadAheadThread )
+	{
+		s_bReadAheadThread = TTRUE;
+		// Above the game thread's priority (it mostly waits for the card), core 2 with the other helpers
+		if ( R_SUCCEEDED( threadCreate( &s_oReadAheadThread, ReadAheadThread, TNULL, TNULL, 0x8000, 0x2A, 2 ) ) )
+			threadStart( &s_oReadAheadThread );
+	}
+	mutexUnlock( &s_oReadAheadMutex );
+}
+
+// The mixer's copy of a block from the read-ahead slots; TFALSE when it isn't read yet
+static TBOOL ReadAheadBlock( FSOUND_STREAM* a_pStream, const SampleInfo& a_rInfo, TINT a_iBlock, TUINT8* a_pOut, TUINT32 a_uiBytes )
+{
+	STREAMREADAHEAD* pAhead      = a_pStream->pReadAhead;
+	const TINT       iSub        = TINT( &a_rInfo - a_pStream->pSubs );
+	const TUINT32    uiPerChunk  = StreamChunkBlocks( a_rInfo );
+	const TINT       iTag        = ( iSub << 20 ) | TINT( TUINT32( a_iBlock ) / uiPerChunk );
+	pAhead->iWant.store( iTag, std::memory_order_release );
+
+	for ( TINT k = 0; k < READAHEAD_SLOTS; k++ )
+	{
+		const TUINT32 uiSeq = pAhead->auiSeq[ k ].load( std::memory_order_acquire );
+		if ( ( uiSeq & 1 ) || pAhead->aiTag[ k ].load( std::memory_order_relaxed ) != iTag ) continue;
+
+		TUtil::MemCopy( a_pOut, pAhead->pData + k * READAHEAD_CHUNK_BYTES + ( TUINT32( a_iBlock ) % uiPerChunk ) * a_uiBytes, a_uiBytes );
+		std::atomic_thread_fence( std::memory_order_acquire );
+		if ( pAhead->auiSeq[ k ].load( std::memory_order_relaxed ) == uiSeq )
+		{
+			pAhead->uiCopied.fetch_add( 1, std::memory_order_relaxed );
+			return TTRUE;
+		}
+	}
+
+	if ( pAhead->uiCopied.load( std::memory_order_relaxed ) ) pAhead->uiStarved.fetch_add( 1, std::memory_order_relaxed );
+	return TFALSE;
+}
+#endif
+
 static const TINT16* GetStreamFrame( FSOUND_STREAM* a_pStream, const SampleInfo& a_rInfo, TINT a_iFrame )
 {
 	const TINT iChannels = a_rInfo.iChannels;
@@ -381,6 +654,18 @@ static const TINT16* GetStreamFrame( FSOUND_STREAM* a_pStream, const SampleInfo&
 		{
 			TUtil::MemCopy( pBlock, a_pStream->pMemory + uiOffset, uiBlockBytes );
 		}
+#ifdef TOSHI_SKU_SWITCH
+		else if ( a_pStream->pReadAhead )
+		{
+			a_pStream->bWaiting = !ReadAheadBlock( a_pStream, a_rInfo, iBlock, pBlock, uiBlockBytes );
+
+			if ( a_pStream->bWaiting )
+			{
+				s_iStreamWaits = s_iStreamWaits + 1;
+				return TNULL;
+			}
+		}
+#endif
 		else
 		{
 			if ( !a_pStream->pFile )
@@ -395,7 +680,9 @@ static const TINT16* GetStreamFrame( FSOUND_STREAM* a_pStream, const SampleInfo&
 			a_pStream->bWaiting = !TSTATICCAST( TNativeFile, a_pStream->pFile )->ReadIfCached( pBlock, uiBlockBytes );
 #else
 			// Barnyard-NX: local storage, the read blocks briefly (TODO: read-ahead off the audio lock)
+			AUDIO_TIMED_BEGIN();
 			a_pStream->bWaiting = a_pStream->pFile->Read( pBlock, uiBlockBytes ) == 0;
+			AUDIO_TIMED_END( "stream read (mixer, under the lock)", a_pStream->szPath );
 #endif
 
 			if ( a_pStream->bWaiting )
@@ -1243,9 +1530,11 @@ extern "C"
 			uiSize = length ? length : pFile->GetSize() - offset;
 			pBytes = TSTATICCAST( TUINT8, TMalloc( uiSize ) );
 
+			AUDIO_TIMED_BEGIN();
 			pFile->Seek( offset, TSEEK_SET );
 			pFile->Read( pBytes, uiSize );
 			pFile->Destroy();
+			AUDIO_TIMED_END( "song load", name_or_data );
 		}
 
 		SampleInfo* pInfos  = TNULL;
@@ -1343,12 +1632,25 @@ extern "C"
 				return TNULL;
 			}
 
-			uiSize  = TMath::Min( TUINT32( length ? length : pFile->GetSize() - offset ), TUINT32( 1024 * 1024 ) );
-			pHeader = TSTATICCAST( TUINT8, TMalloc( uiSize ) );
+			uiSize = TMath::Min( TUINT32( length ? length : pFile->GetSize() - offset ), TUINT32( 1024 * 1024 ) );
 
+			// Barnyard-NX: only the FSB's headers are read here (24 bytes, then the sample headers they give the size
+			// of), not the first MiB of the file: this runs on the game thread when a stream starts (14 ms for 1 MiB)
+			AUDIO_TIMED_BEGIN();
+			TUINT8 aFirst[ 24 ];
 			pFile->Seek( offset, TSEEK_SET );
-			const TSIZE uiRead = pFile->Read( pHeader, uiSize );
+			TSIZE uiRead = uiSize >= sizeof( aFirst ) ? pFile->Read( aFirst, sizeof( aFirst ) ) : 0;
+
+			if ( uiRead == sizeof( aFirst ) && memcmp( aFirst, "FSB3", 4 ) == 0 )
+				uiSize = TMath::Min( uiSize, TUINT32( sizeof( aFirst ) ) + Read32( aFirst + 8 ) );
+
+			pHeader = TSTATICCAST( TUINT8, TMalloc( TMath::Max( uiSize, TUINT32( sizeof( aFirst ) ) ) ) );
+			TUtil::MemCopy( pHeader, aFirst, TMath::Min( TUINT32( uiRead ), uiSize ) );
+
+			if ( uiRead == sizeof( aFirst ) && uiSize > sizeof( aFirst ) )
+				uiRead += pFile->Read( pHeader + sizeof( aFirst ), uiSize - sizeof( aFirst ) );
 			pFile->Destroy();
+			AUDIO_TIMED_END( "stream open header read", name_or_data );
 
 			if ( uiRead != uiSize )
 				TERROR( "FSOUND_Stream_Open: '%s' read %u of %u header bytes at %u\n", name_or_data, TUINT32( uiRead ), uiSize, TUINT32( offset ) );
@@ -1367,6 +1669,11 @@ extern "C"
 			delete pStream;
 			return TNULL;
 		}
+
+#ifdef TOSHI_SKU_SWITCH
+		if ( !pStream->pMemory )
+			StartReadAhead( pStream );
+#endif
 
 		return pStream;
 	}
@@ -1445,6 +1752,15 @@ extern "C"
 		ScopedAudioLock oLock;
 
 		StopStreamChannel( stream );
+
+#ifdef TOSHI_SKU_SWITCH
+		// The reader thread frees it (it may be reading for it now)
+		if ( stream->pReadAhead )
+		{
+			stream->pReadAhead->bClosed.store( TTRUE, std::memory_order_release );
+			return 1;
+		}
+#endif
 
 		if ( stream->pFile )
 			stream->pFile->Destroy();

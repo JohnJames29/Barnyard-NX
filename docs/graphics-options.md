@@ -62,6 +62,6 @@ on the original PC game.
 
 ## Switch hardware
 
-Switch OLED, stock clocks (user test, 2026-12-12): v0.92.0 approved for release. Defaults and every other tested item work. The Enhanced preset runs mostly at 30 FPS with drops to 20-25 FPS in more demanding areas.
-The defaults (Original preset, 30 FPS) are the supported configuration. Enhanced, the 60 FPS limit and the higher
-individual settings are optional and may reduce performance; 60 FPS is not a target.
+v1.0.0 was tested on Switch OLED at stock clocks in docked and handheld modes, including Enhanced at 60 FPS.
+See the [deko3d hardware results](deko3d-assessment.md#the-open-world-chapter-one-2026-12-15).
+An upgrade keeps the selected preset and frame rate limit.

@@ -41,6 +41,116 @@
 
 #ifdef TOSHI_SKU_SWITCH
 #  include "Platform/Switch/ASwitchGraphics.h"
+#  include "Platform/Switch/TSwitch.h"
+#  include <switch.h>
+
+// Barnyard-NX: CPU time of each phase of a world frame, logged every 600 such frames as [renderbench].
+// Enabled with the task timings (deko3d.ini bench=1). Each mark adds the time since the previous mark to its phase.
+extern TBOOL g_bBnxTaskBench;
+
+namespace
+{
+enum RENDERBENCH
+{
+	RB_UPDATE,   // units, sky and rain updates
+	RB_BEGIN,    // BeginScene: waits for the frame slot's fence
+	RB_CAMERA,   // camera, viewport begin
+	RB_ANIM,     // model and attached object animation
+	RB_SKY,      // sky dome, recorded
+	RB_MODELS,   // model instances, collected
+	RB_TERRAIN,  // terrain and gates, collected
+	RB_TREES,    // trees
+	RB_INSTANCES, // instances
+	RB_REGROWTH, // regrowth
+	RB_RAIN,     // rain
+	RB_FLARE,    // sun flare: flushes the order tables, so the draws of everything above are recorded here
+	RB_PARTICLES, // particles
+	RB_FX,       // game states, hints
+	RB_FLUSH,    // the flush before the glow models
+	RB_GLOW,     // glow models, post render, last flush, viewport end
+	RB_OVERLAY,  // overlay pass
+	RB_RESOLVE,  // scene target resolve and scale
+	RB_GUI,      // GUI
+	RB_END,      // EndScene: submit and present
+	RB_NUMOF
+};
+
+const TCHAR* s_aRenderBenchNames[ RB_NUMOF ] = { "update", "begin", "camera", "anim", "sky", "models", "terrain", "trees", "instances",
+	                                             "regrowth", "rain", "flare", "particles", "fx", "flush", "glow", "overlay", "resolve", "gui", "end" };
+TUINT64      s_aRenderBench[ RB_NUMOF ];
+TUINT64      s_uiRenderBenchLast   = 0;
+TUINT32      s_uiRenderBenchFrames = 0;
+
+void RenderBenchStart()
+{
+	g_uiBnxFrame++;
+	if ( g_bBnxTaskBench ) s_uiRenderBenchLast = armGetSystemTick();
+}
+
+void RenderBenchMark( RENDERBENCH a_ePhase )
+{
+	if ( !g_bBnxTaskBench ) return;
+	const TUINT64 uiNow = armGetSystemTick();
+	s_aRenderBench[ a_ePhase ] += uiNow - s_uiRenderBenchLast;
+	s_uiRenderBenchLast = uiNow;
+	Switch_GpuMark( s_aRenderBenchNames[ a_ePhase ] );
+}
+
+void RenderBenchEndFrame()
+{
+	constexpr TUINT32 WINDOW = 600;
+	if ( !g_bBnxTaskBench || ++s_uiRenderBenchFrames < WINDOW ) return;
+
+	TCHAR szLine[ 512 ];
+	TINT  iLen = 0;
+	for ( TINT i = 0; i < RB_NUMOF && iLen < TINT( sizeof( szLine ) ); i++ )
+		iLen += snprintf( szLine + iLen, sizeof( szLine ) - iLen, "%s %.2f; ", s_aRenderBenchNames[ i ], armTicksToNs( s_aRenderBench[ i ] ) / 1000000.0 / WINDOW );
+
+	Switch_LogDiagnostic( "renderbench", "%u world frames, ms avg per phase: %s\n", WINDOW, szLine );
+	Switch_LogDiagnostic( "renderbench", "per frame: instances %u tested, %u in range, %u drawn; trees %u tested, %u in range, %u drawn\n",
+	                      g_aBnxRenderCounts[ BNXCOUNT_INSTANCES_TESTED ] / WINDOW, g_aBnxRenderCounts[ BNXCOUNT_INSTANCES_IN_RANGE ] / WINDOW,
+	                      g_aBnxRenderCounts[ BNXCOUNT_INSTANCES_DRAWN ] / WINDOW, g_aBnxRenderCounts[ BNXCOUNT_TREES_TESTED ] / WINDOW,
+	                      g_aBnxRenderCounts[ BNXCOUNT_TREES_IN_RANGE ] / WINDOW, g_aBnxRenderCounts[ BNXCOUNT_TREES_DRAWN ] / WINDOW );
+	Switch_LogDiagnostic( "renderbench", "per frame: meshes %u instance, %u trunk, %u FOB; skin packets %u (%u instanced in %u draws, %u blended, %u multi-bone); world packets %u (%u batched)\n",
+	                      g_aBnxRenderCounts[ BNXCOUNT_INSTANCE_MESHES ] / WINDOW, g_aBnxRenderCounts[ BNXCOUNT_TREE_MESHES ] / WINDOW,
+	                      g_aBnxRenderCounts[ BNXCOUNT_FOB_MESHES ] / WINDOW, g_aBnxRenderCounts[ BNXCOUNT_SKIN_PACKETS ] / WINDOW,
+	                      g_aBnxRenderCounts[ BNXCOUNT_SKIN_INSTANCED ] / WINDOW, g_aBnxRenderCounts[ BNXCOUNT_SKIN_INSTANCE_DRAWS ] / WINDOW,
+	                      g_aBnxRenderCounts[ BNXCOUNT_SKIN_BLENDED ] / WINDOW, g_aBnxRenderCounts[ BNXCOUNT_SKIN_MULTI ] / WINDOW,
+	                      g_aBnxRenderCounts[ BNXCOUNT_WORLD_PACKETS ] / WINDOW, g_aBnxRenderCounts[ BNXCOUNT_WORLD_BATCHED ] / WINDOW );
+	{
+		const TCHAR* aNames[ BNXSUB_NUMOF ] = { "sections", "fill", "packets", "sections", "fill", "packets" };
+		TFLOAT       aMs[ BNXSUB_NUMOF ];
+		for ( TINT i = 0; i < BNXSUB_NUMOF; i++ ) aMs[ i ] = armTicksToNs( g_aBnxSubTicks[ i ] ) / 1000000.0 / WINDOW;
+		Switch_LogDiagnostic( "renderbench", "instances: %s %.3f, %s %.3f, %s %.3f ms; trees: %s %.3f, %s %.3f, %s %.3f ms\n", aNames[ 0 ], aMs[ 0 ], aNames[ 1 ],
+		                      aMs[ 1 ], aNames[ 2 ], aMs[ 2 ], aNames[ 3 ], aMs[ 3 ], aNames[ 4 ], aMs[ 4 ], aNames[ 5 ], aMs[ 5 ] );
+		memset( g_aBnxSubTicks, 0, sizeof( g_aBnxSubTicks ) );
+	}
+	Switch_LogDiagnostic( "renderbench", "per frame: instanced draws ended %u full, %u by another mesh; %u repeat a mesh drawn earlier in the frame\n",
+	                      g_aBnxRenderCounts[ BNXCOUNT_SKIN_END_FULL ] / WINDOW, g_aBnxRenderCounts[ BNXCOUNT_SKIN_END_MESH ] / WINDOW,
+	                      g_aBnxRenderCounts[ BNXCOUNT_SKIN_REPEAT ] / WINDOW );
+	memset( g_aBnxRenderCounts, 0, sizeof( g_aBnxRenderCounts ) );
+	memset( s_aRenderBench, 0, sizeof( s_aRenderBench ) );
+	s_uiRenderBenchFrames = 0;
+}
+} // namespace
+
+// Work counted per world frame by the systems themselves (BNX_COUNT), averaged in the [renderbench] line
+TUINT32 g_aBnxRenderCounts[ BNXCOUNT_NUMOF ];
+TUINT64 g_aBnxSubTicks[ BNXSUB_NUMOF ];
+TUINT32 g_uiBnxFrame;
+
+TUINT64 BnxTick()
+{
+	return armGetSystemTick();
+}
+
+#  define BNX_RB_START()      RenderBenchStart()
+#  define BNX_RB( PHASE )     RenderBenchMark( PHASE )
+#  define BNX_RB_END_FRAME()  RenderBenchEndFrame()
+#else
+#  define BNX_RB_START()
+#  define BNX_RB( PHASE )
+#  define BNX_RB_END_FRAME()
 #endif
 
 //-----------------------------------------------------------------------------
@@ -605,6 +715,7 @@ void ARenderer::RenderMainScene( TFLOAT a_fDeltaTime )
 
 		pViewport->Begin();
 		pCameraObject->Render();
+		BNX_RB( RB_CAMERA );
 
 		if ( !ARootTask::GetSingleton()->IsPaused() )
 		{
@@ -617,6 +728,7 @@ void ARenderer::RenderMainScene( TFLOAT a_fDeltaTime )
 			TBOOL bEndFlag;
 			m_AnimationUpdateEndEmitter.Throw( &bEndFlag );
 		}
+		BNX_RB( RB_ANIM );
 
 		//-----------------------------------------------------------------------------
 		// Main pass
@@ -634,11 +746,20 @@ void ARenderer::RenderMainScene( TFLOAT a_fDeltaTime )
 		pContext->EnableFog( TFALSE );
 		m_pSkyDome->Render1();
 		m_pSkyDome->Render2();
+#ifdef BNX_DEKO3D
+		// Barnyard-NX: recorded, and drawn at the far plane once the opaque scene is in front of it (deko3d.ini skydefer)
+		pRender->BeginSkyCapture();
+#endif
 		pRender->FlushShaders();
+#ifdef BNX_DEKO3D
+		pRender->EndSkyCapture();
+#endif
 		pContext->EnableFog( bFogEnabled );
+		BNX_RB( RB_SKY );
 
 		// Model instances without the glow flag
 		g_pModelRepos->RenderModels( AModelRepos::RENDERMASK_NORMAL );
+		BNX_RB( RB_MODELS );
 
 		// Terrain, gates, trees, instances and regrowth
 		if ( ATerrainInterface::GetSingleton() )
@@ -647,22 +768,29 @@ void ARenderer::RenderMainScene( TFLOAT a_fDeltaTime )
 
 			if ( AGateManager::IsSingletonCreated() )
 				AGateManager::GetSingleton()->Render();
+			BNX_RB( RB_TERRAIN );
 
 			ATreeManager::GetSingleton()->Render();
+			BNX_RB( RB_TREES );
 			AInstanceManager::GetSingleton()->Render();
+			BNX_RB( RB_INSTANCES );
 
 			ARegrowthManager::GetSingleton()->Render();
+			BNX_RB( RB_REGROWTH );
 		}
 
 		// NOTE: retail keeps the weather manager at ARenderer+0x80, here it's a singleton created by AGameSystemManager
 		if ( ARainRenderer::IsSingletonCreated() )
 			ARainRenderer::GetSingleton()->Render();
+		BNX_RB( RB_RAIN );
 
 		ASunFlareEffect::GetSingleton()->Render();
+		BNX_RB( RB_FLARE );
 
 		pRender->GetCurrentContext()->SetModelViewMatrix( pRender->GetCurrentContext()->GetWorldViewMatrix() );
 
 		AParticleEffectManager::GetSingleton()->GetParticleSystem()->Render();
+		BNX_RB( RB_PARTICLES );
 
 		AGameStateController::GetSingleton()->RenderStates( a_fDeltaTime );
 
@@ -670,7 +798,9 @@ void ARenderer::RenderMainScene( TFLOAT a_fDeltaTime )
 			AHintManager::GetSingleton()->Render( a_fDeltaTime );
 
 		// Glowing model instances
+		BNX_RB( RB_FX );
 		pRender->FlushShaders();
+		BNX_RB( RB_FLUSH );
 		g_pModelRepos->RenderModels( AModelRepos::RENDERMASK_GLOW );
 
 		AGameStateController::GetSingleton()->PostRenderStates( a_fDeltaTime );
@@ -703,6 +833,7 @@ void ARenderer::RenderMainScene( TFLOAT a_fDeltaTime )
 
 		m_pHALViewport2->Begin();
 		m_pHALViewport2->End();
+		BNX_RB( RB_GLOW );
 
 		//-----------------------------------------------------------------------------
 		// Overlay pass (keeps the colour and the depth of the main pass)
@@ -739,6 +870,7 @@ void ARenderer::RenderMainScene( TFLOAT a_fDeltaTime )
 		pViewport->AllowDepthClear( TTRUE );
 
 		pRender->SetCurrentRenderContext( pOldContext );
+		BNX_RB( RB_OVERLAY );
 	}
 }
 
@@ -763,6 +895,8 @@ TBOOL ARenderer::OnUpdate( TFLOAT a_fDeltaTime )
 	ARootTask* pRootTask = ARootTask::GetSingleton();
 	if ( pRootTask->IsGameSystemCreated() )
 	{
+		BNX_RB_START();
+
 		// Updates the units that are updated externally (AAnimatedUnit, AStaticUnit)
 		if ( AUnitManager::IsSingletonCreated() )
 			AUnitManager::GetSingleton()->Update( a_fDeltaTime );
@@ -776,9 +910,11 @@ TBOOL ARenderer::OnUpdate( TFLOAT a_fDeltaTime )
 				ARainRenderer::GetSingleton()->Update( a_fDeltaTime );
 		}
 
+		BNX_RB( RB_UPDATE );
 		auto pRenderContext = TRenderInterface::GetSingleton()->GetCurrentContext();
 
 		pRender->BeginScene();
+		BNX_RB( RB_BEGIN );
 
 		if ( bMoviePlaying )
 		{
@@ -799,6 +935,7 @@ TBOOL ARenderer::OnUpdate( TFLOAT a_fDeltaTime )
 			SwitchGraphics::BeginScene();
 			RenderMainScene( a_fDeltaTime );
 			SwitchGraphics::EndScene();
+			BNX_RB( RB_RESOLVE );
 #else
 			RenderMainScene( a_fDeltaTime );
 #endif
@@ -810,6 +947,7 @@ TBOOL ARenderer::OnUpdate( TFLOAT a_fDeltaTime )
 
 		if ( m_bRenderGUI )
 			RenderGUI();
+		BNX_RB( RB_GUI );
 
 #if !defined( TOSHI_FINAL ) && ( defined( TRENDERINTERFACE_DX8 ) || defined( TRENDERINTERFACE_DX11 ) || defined( TRENDERINTERFACE_GL ) )
 		if ( ADebugOverlay::IsSingletonCreated() )
@@ -821,6 +959,8 @@ TBOOL ARenderer::OnUpdate( TFLOAT a_fDeltaTime )
 #endif
 
 		pRender->EndScene();
+		BNX_RB( RB_END );
+		if ( !bMoviePlaying && pRootTask->IsRenderWorld() ) BNX_RB_END_FRAME();
 
 		UpdateScreenCapture( pRender );
 		return TTRUE;

@@ -14,7 +14,8 @@ Runtime dirs used: `D:\Switch Ports\Barnyard\runtime\pc-dx8`, `...\runtime\pc-gl
 
 ## Switch
 
-Requires devkitPro (`devkitA64`, `libnx`, `switch-cmake`, `switch-sdl2`, `switch-mesa`, `switch-glad`).
+Requires devkitPro (`devkitA64`, `libnx`, `switch-cmake`, `switch-sdl2`, `deko3d`). To regenerate the bundled
+shader binaries, also install `uam`. The optional `-DBNX_RENDERER=gl` reference build needs `switch-mesa` and `switch-glad`.
 Build from the devkitPro MSYS shell (`C:\devkitPro\msys2\usr\bin\bash.exe -lc "..."`):
 
 ```sh
@@ -31,15 +32,17 @@ Two configurations are kept in separate build directories:
 
 | Build | Directory | Configure flag | Contents |
 |---|---|---|---|
-| Development | `build-switch` | `-DBNX_FINAL=OFF` | PrimeDebug dev menu on Minus (D-pad, A, B), console commands, game log `sdmc:/switch/Barnyard-NX/Barnyard-NX.log`, assert caller offsets |
-| Release | `build-switch-final` | `-DBNX_FINAL=ON` | Defines `TOSHI_FINAL`. Keeps startup, warning, error and fatal diagnostics in `sdmc:/switch/Barnyard-NX/Barnyard-NX.log` and disables the developer menu. |
+| Development | `build-switch` | `-DBNX_FINAL=OFF -DBNX_DEV_ROOT=sdmc:/switch/Barnyard-NX-dev` | PrimeDebug, console commands and optional benchmark tools. Writes user data and logs to the specified development folder. |
+| Release | `build-switch-final` | `-DBNX_FINAL=ON` | Defines `TOSHI_FINAL`. Keeps startup, warning, error and fatal logging. Disables the developer menu, automated play and runtime benchmark options. |
 
 ```sh
 cmake -S nx -B build-switch-final -G 'Unix Makefiles' -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake -DCMAKE_BUILD_TYPE=Release -DBNX_FINAL=ON
 make -C build-switch-final -j12 Barnyard-NX_nro
 ```
 
-The two configurations use the same sources and the same `Data` and `Save` folders. Saves use the original PC format. Keep the ELF from the same build to symbolize crash reports.
+The two configurations use the same sources and read the same base PC `Data` folder. A separate development write root
+keeps its saves and settings separate from the public installation. Saves use the original PC format. Keep the ELF from
+the same build to symbolize crash reports.
 `OpenBarnyard/Source/APooledStrings.cpp` is generated from `APooledStrings.txt` by the PC build (`DevTools/PooledStrings/PooledStrings.exe`, from upstream OpenBarnyard). The generated file is committed so the Switch build works without the PC build; regenerate it when `APooledStrings.txt` changes.
 
 Diagnostic configurations (separate build dirs):

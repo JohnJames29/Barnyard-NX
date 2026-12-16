@@ -33,7 +33,7 @@
 		For a new installation, or to refresh the game files. Builds the program and your game data into one package.</span></label>
 	<label class="choice"><input type="radio" name="mode" value="update">
 		<span><strong>Update the program only</strong><br>
-		Barnyard-NX is already on the SD card with its <code>Data</code> folder. Only the program and its small extra files change.</span></label>
+		For a v0.92.0 installation that already has a working <code>Data</code> folder on the SD card. Updates the program and its support files.</span></label>
 	<p class="hint">Saves (<code>Save</code>) and graphics settings (<code>graphics.ini</code>) are never part of the package, so updates keep them.</p>
 </section>
 
@@ -63,8 +63,9 @@
 	<h2>Installing on the Switch</h2>
 	<ol>
 		<li>Extract the ZIP to the root of your microSD card (or use <em>Write to SD card</em>). You get
-		<code>switch/Barnyard-NX/Barnyard-NX.nro</code> and <code>switch/Barnyard-NX/Data/</code>.</li>
-		<li>When asked about existing files, replace them. Your saves in <code>switch/Barnyard-NX/Save</code> are not touched.</li>
+		<code>switch/Barnyard-NX/Barnyard-NX.nro</code> and its support files. A full install also copies your PC game data.</li>
+		<li>Merge the folders and replace matching files when asked. Keep your existing <code>Save</code> folder and
+		<code>graphics.ini</code>.</li>
 		<li>Start Barnyard-NX from the Homebrew Menu. Use title takeover (hold R while starting a game) for the full memory the game needs.</li>
 	</ol>
 	<p class="hint">Problems? The game writes <code>switch/Barnyard-NX/Barnyard-NX.log</code>. Include it when you report an issue.</p>

@@ -147,8 +147,8 @@ void ACowTippingMiniGameState::SetObjectsLeft( CT_WORD a_iUnk1 )
 	TFLOAT fProgress = TFLOAT( a_iUnk1 + 45 ) / TFLOAT( m_iNumObjects + 45 );
 	TMath::Clip( fProgress, 0.0f, 1.0f );
 
-	// NOTE: 0xf404 is inside m_oButtonSlamHud (+0x48c), AButtonSlamHudElement doesn't have this member yet
-	*TREINTERPRETCAST( TFLOAT*, TREINTERPRETCAST( TUINT8*, &m_oButtonSlamHud ) + 0x48c ) = fProgress;
+	// Barnyard-NX: was the 32-bit offset +0x48c of m_oButtonSlamHud
+	m_oButtonSlamHud.m_fTargetValue = fProgress;
 }
 
 // $Barnyard: FUNCTION 004a73e0

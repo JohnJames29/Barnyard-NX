@@ -4,7 +4,7 @@ The code in this repository is a decompilation of Toshi Engine v2.0.
 
 There is original code in this repo, but most of the code is to be functionally the same as the Toshi engine.
 
-This code is provided **AS-IS**, that is to say, **without liability or warranty**. 
+This code is provided **AS-IS**, that is to say, **without liability or warranty**.
 
 Original authors of Toshi and authors of the decompilation are not held responsible for any damages or other claims said.
 

@@ -96,6 +96,11 @@ public:
 	// Deallocates memory used fror storing render packets and registered materials
 	static void DestroyStaticData();
 
+#ifdef TOSHI_SKU_SWITCH
+	// Barnyard-NX benchmark: CPU time of each shader's flushes ([flushbench], with deko3d.ini bench=1)
+	static void LogBench( TUINT a_uiFrames );
+#endif
+
 	// Allocates render packet from the memory allocated by CreateStaticData
 	static TRenderPacket* AllocRenderPacket();
 

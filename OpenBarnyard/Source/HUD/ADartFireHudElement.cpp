@@ -43,8 +43,8 @@ ADartFireHudElement::~ADartFireHudElement()
 // $Barnyard: FUNCTION 00451a40
 void ADartFireHudElement::Canvas::Render()
 {
-	// NOTE: the canvas is a member of the HUD element at 0x14
-	ADartFireHudElement* pHud = TREINTERPRETCAST( ADartFireHudElement*, TREINTERPRETCAST( TUINTPTR, this ) - 0x14 );
+	// NOTE: the canvas is a member of the HUD element (at 0x14 in the 32-bit retail layout, so not a constant here)
+	ADartFireHudElement* pHud = TREINTERPRETCAST( ADartFireHudElement*, TREINTERPRETCAST( TUINTPTR, this ) - offsetof( ADartFireHudElement, m_oCanvas ) );
 
 	T2GUIRectangle* apRects[] = { &pHud->m_oBullseyeMask, &pHud->m_oBullseye, &pHud->m_oBarY, &pHud->m_oBarX };
 

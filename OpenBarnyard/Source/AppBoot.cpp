@@ -388,7 +388,11 @@ static void EngineQuitCallback()
 TOSHI_ENTRY
 {
 #ifdef TOSHI_SKU_SWITCH
+	#ifdef BNX_DEKO3D
+	Switch_LogDiagnostic( "startup", "Barnyard-NX %s, deko3d, requested swap interval %d\n", BNX_VERSION, Switch_GetSwapInterval() );
+#else
 	Switch_LogDiagnostic( "startup", "Barnyard-NX %s, OpenGL, requested swap interval %d\n", BNX_VERSION, Switch_GetSwapInterval() );
+#endif
 #endif
 	const TCHAR* pchCommandLine = GetCommandLineA();
 
@@ -703,6 +707,9 @@ static void Switch_FollowOperationMode()
 TBOOL AApplication::OnUpdate( TFLOAT a_fDeltaTime )
 {
 #ifdef TOSHI_SKU_SWITCH
+	// The frame starts (at the display's refresh with deko3d.ini pacing=1)
+	Switch_FrameBegin();
+
 	// Applet messages (docking, focus, HOME, exit): libnx updates the operation mode and focus state it returns only
 	// while they are processed. False means the system asks the application to exit: end the main loop
 	if ( !Switch_PumpApplet() )
@@ -712,6 +719,12 @@ TBOOL AApplication::OnUpdate( TFLOAT a_fDeltaTime )
 	}
 
 	Switch_FollowOperationMode();
+
+	// The pads, read as late as possible before the frame's logic (the renderer's window update read them at the
+	// end of the previous frame)
+	Switch_UpdatePads();
+	Switch_FrameInputRead();
+	Switch_FrameMark( SWITCH_FRAME_APPLET );
 #endif
 
 	FrameLimiter_Update();

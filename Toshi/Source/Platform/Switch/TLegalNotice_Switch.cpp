@@ -6,7 +6,11 @@
 
 #include <switch.h>
 #include <SDL2/SDL.h>
-#include <glad/glad.h>
+#ifdef BNX_DEKO3D
+#  include "Platform/GL/TRenderInterface_GL.h"
+#else
+#  include <glad/glad.h>
+#endif
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
@@ -24,6 +28,44 @@ __asm__( ".section .rodata\n"
 
 extern "C" const unsigned char g_aBnxLegalNotice[];
 extern "C" const unsigned char g_aBnxLegalNoticeEnd[];
+
+#ifdef BNX_DEKO3D
+
+// deko3d: the image is a texture of the renderer, drawn fitted to the screen each frame
+void Switch_ShowLegalNotice( Toshi::TRenderGLInterface* a_pRenderer )
+{
+	int            iW = 0, iH = 0, iComp = 0;
+	unsigned char* pPixels = stbi_load_from_memory( g_aBnxLegalNotice, int( g_aBnxLegalNoticeEnd - g_aBnxLegalNotice ), &iW, &iH, &iComp, 4 );
+
+	if ( !pPixels )
+		return;
+
+	const GLuint uiTexture = a_pRenderer->CreateTexture( iW, iH, pPixels, Toshi::TRenderGLInterface::TEXTUREFLAGS_NONE );
+	stbi_image_free( pPixels );
+
+	if ( !uiTexture )
+		return;
+
+	PadState oPad;
+	padInitializeDefault( &oPad );
+
+	const u64 uiStart = armGetSystemTick();
+
+	while ( appletMainLoop() )
+	{
+		const u64 uiNs = armTicksToNs( armGetSystemTick() - uiStart );
+		if ( uiNs >= 5000000000ULL ) break;
+
+		padUpdate( &oPad );
+		if ( uiNs >= 1000000000ULL && ( padGetButtonsDown( &oPad ) & ( HidNpadButton_A | HidNpadButton_Plus ) ) ) break;
+
+		a_pRenderer->DKShowImage( uiTexture, iW, iH );
+	}
+
+	a_pRenderer->DestroyTexture( uiTexture );
+}
+
+#else
 
 void Switch_ShowLegalNotice( SDL_Window* a_pWindow, int a_iWidth, int a_iHeight )
 {
@@ -76,3 +118,5 @@ void Switch_ShowLegalNotice( SDL_Window* a_pWindow, int a_iWidth, int a_iHeight 
 	glDeleteFramebuffers( 1, &uiFbo );
 	glDeleteTextures( 1, &uiTex );
 }
+
+#endif

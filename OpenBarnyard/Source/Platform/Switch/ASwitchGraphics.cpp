@@ -88,7 +88,7 @@ static TBOOL IsOneOf( TINT a_iValue, const TINT ( &a_rValues )[ N ] )
 
 static void GetPath( TCHAR* a_szPath, size_t a_uiSize )
 {
-	snprintf( a_szPath, a_uiSize, "%s/graphics.ini", Switch_GetDataRoot() );
+	snprintf( a_szPath, a_uiSize, "%s/graphics.ini", Switch_GetWriteRoot() );
 }
 
 void Load()

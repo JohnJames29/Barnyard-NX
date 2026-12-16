@@ -4,7 +4,9 @@
 
 #include <switch.h>
 #include <SDL2/SDL.h>
-#include <glad/glad.h>
+#ifndef BNX_DEKO3D
+#  include <glad/glad.h>
+#endif
 
 //-----------------------------------------------------------------------------
 // Enables memory debugging.
@@ -13,7 +15,9 @@
 #include "Core/TMemoryDebugOn.h"
 
 void Switch_UpdatePads();
+#ifndef BNX_DEKO3D
 void Switch_ShowLegalNotice( SDL_Window* a_pWindow, int a_iWidth, int a_iHeight );
+#endif
 
 // Barnyard-NX: the swap interval the graphics options choose, applied after the next present
 static int  s_iSwapInterval        = BNX_SWAP_INTERVAL;
@@ -31,6 +35,16 @@ void Switch_SetSwapInterval( int a_iInterval )
 
 	s_iSwapInterval        = a_iInterval;
 	s_bSwapIntervalChanged = true;
+}
+
+// The deko3d renderer applies a changed swap interval after its next present; 0 when it didn't change
+int Switch_TakeSwapIntervalChange()
+{
+	if ( !s_bSwapIntervalChanged )
+		return 0;
+
+	s_bSwapIntervalChanged = false;
+	return s_iSwapInterval;
 }
 
 TOSHI_NAMESPACE_START
@@ -52,19 +66,53 @@ TWindow_Switch::~TWindow_Switch()
 void TWindow_Switch::GetScreenSize( TINT& a_riWidth, TINT& a_riHeight )
 {
 	// Barnyard-NX: native resolution of the current mode, 1920x1080 docked and 1280x720 handheld. The game follows
-	// docking and undocking at the start of a frame (AApplication::OnUpdate -> ARenderer::ChangeDisplay)
-	// The default display resolution is asked from the system each time (libnx caches the operation mode until the
-	// applet message about it is processed, and Ryujinx doesn't send that message)
-	s32 iWidth = 0, iHeight = 0;
+	// docking and undocking at the start of a frame (AApplication::OnUpdate -> ARenderer::ChangeDisplay).
+	// The default display resolution is asked from the system (libnx caches the operation mode until the applet
+	// message about it is processed, and Ryujinx doesn't send that message), but only when it may have changed: at
+	// the first call, when the system signals its change event, and when the cached operation mode changes. Asked
+	// every frame, the request blocked the main thread about 10 ms every seventh frame on the console (2026-12-16).
+	static TBOOL s_bInitialised = TFALSE;
+	static TBOOL s_bHaveEvent   = TFALSE;
+	static Event s_oChangeEvent;
+	static s32   s_iWidth = 0, s_iHeight = 0;
+	static AppletOperationMode s_eMode;
 
-	if ( R_SUCCEEDED( appletGetDefaultDisplayResolution( &iWidth, &iHeight ) ) && iWidth > 0 && iHeight > 0 )
+	const AppletOperationMode eMode = appletGetOperationMode();
+	TBOOL                     bAsk  = !s_bInitialised || eMode != s_eMode || !s_bHaveEvent;
+
+	if ( !s_bInitialised )
 	{
-		a_riWidth  = iWidth;
-		a_riHeight = iHeight;
+		s_bInitialised = TTRUE;
+		s_bHaveEvent   = R_SUCCEEDED( appletGetDefaultDisplayResolutionChangeEvent( &s_oChangeEvent ) );
+	}
+	else if ( s_bHaveEvent && R_SUCCEEDED( eventWait( &s_oChangeEvent, 0 ) ) )
+	{
+		eventClear( &s_oChangeEvent );
+		bAsk = TTRUE;
+	}
+
+	s_eMode = eMode;
+
+	if ( bAsk )
+	{
+		s32 iWidth = 0, iHeight = 0;
+		if ( R_SUCCEEDED( appletGetDefaultDisplayResolution( &iWidth, &iHeight ) ) && iWidth > 0 && iHeight > 0 )
+		{
+			s_iWidth  = iWidth;
+			s_iHeight = iHeight;
+		}
+		else
+			s_iWidth = s_iHeight = 0;
+	}
+
+	if ( s_iWidth > 0 )
+	{
+		a_riWidth  = s_iWidth;
+		a_riHeight = s_iHeight;
 		return;
 	}
 
-	const TBOOL bDocked = appletGetOperationMode() == AppletOperationMode_Console;
+	const TBOOL bDocked = eMode == AppletOperationMode_Console;
 	a_riWidth           = bDocked ? 1920 : 1280;
 	a_riHeight          = bDocked ? 1080 : 720;
 }
@@ -73,7 +121,10 @@ void TWindow_Switch::Update( TFLOAT a_fDeltaTime )
 {
 	// The input reads SDL's state, the applet messages go through SDL too
 	SDL_PumpEvents();
-	Switch_UpdatePads();
+
+	// The main loop reads the pads when a frame starts; loading screens render without it
+	if ( !Switch_PadsPolledThisFrame() )
+		Switch_UpdatePads();
 }
 
 TBOOL TWindow_Switch::Create( TRenderInterface* a_pRenderer, const TCHAR* a_szTitle )
@@ -93,6 +144,11 @@ void TWindow_Switch::UnregisterWindowClass()
 
 TBOOL TWindow_Switch::CreateContext()
 {
+#ifdef BNX_DEKO3D
+	// deko3d draws to the default native window itself (TRenderInterface_DK.cpp), SDL only gives the input
+	Switch_LogDiagnostic( "startup", "deko3d renderer, %ux%u, swap interval %d\n", m_uiWidth, m_uiHeight, Switch_GetSwapInterval() );
+	return TTRUE;
+#else
 	SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE );
 	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 3 );
 	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 3 );
@@ -137,6 +193,7 @@ TBOOL TWindow_Switch::CreateContext()
 	}
 
 	return TTRUE;
+#endif
 }
 
 void TWindow_Switch::DestroyContext()
@@ -156,6 +213,7 @@ void TWindow_Switch::DestroyContext()
 
 void TWindow_Switch::SwapBuffers()
 {
+#ifndef BNX_DEKO3D
 	SDL_GL_SwapWindow( m_pWindow );
 
 	// Barnyard-NX: a frame rate limit changed by the graphics options
@@ -169,11 +227,16 @@ void TWindow_Switch::SwapBuffers()
 		nwindowSetSwapInterval( nwindowGetDefault(), u32( s_iSwapInterval ) );
 		Switch_LogDiagnostic( "display", "Swap interval %d (result %d, applied %d)\n", s_iSwapInterval, iResult, SDL_GL_GetSwapInterval() );
 	}
+#endif
 }
 
 TBOOL TWindow_Switch::IsExtensionSupported( const TCHAR* a_szExtension ) const
 {
+#ifdef BNX_DEKO3D
+	return TFALSE;
+#else
 	return SDL_GL_ExtensionSupported( a_szExtension );
+#endif
 }
 
 void TWindow_Switch::SetDisplayMode( TUINT a_uiWidth, TUINT a_uiHeight, TBOOL a_bWindowed, TBOOL a_bBorderless )

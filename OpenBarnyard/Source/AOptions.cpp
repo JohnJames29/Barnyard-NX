@@ -334,7 +334,11 @@ void AOptions::GetExtraSettingsPath( TCHAR ( &a_rPath )[ 260 ], TCHAR ( &a_rDir 
 	// Save\OpenBarnyard.cfg, next to savedata.by (SaveLoadSKU)
 	TStringManager::String8Copy( a_rDir, SaveLoadSKU::GetSaveDirectory(), sizeof( a_rDir ) - 32 );
 	strcpy( a_rPath, a_rDir );
+#if defined( TOSHI_SKU_SWITCH ) && defined( TOSHI_FINAL ) && defined( BNX_DEV_ROOT )
+	strcat( a_rPath, SAVELOADSKU_SEPARATOR "OpenBarnyard-validation.cfg" );
+#else
 	strcat( a_rPath, SAVELOADSKU_SEPARATOR "OpenBarnyard.cfg" );
+#endif
 }
 
 void AOptions::LoadExtraSettings()

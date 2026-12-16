@@ -1704,8 +1704,8 @@ void ACowTippingMiniGameState::UpdateProjectiles( TFLOAT a_fDeltaTime )
 
 				if ( TVector4::DistanceXZ( vNewPosition, m_vPlayerPos ) <= m_fProjectileMaxRange )
 				{
-					TINT iPosition = AsInt( &vNewPosition );
-					TINT iProj     = AsInt( pProjectile );
+					CT_WORD iPosition = AsInt( &vNewPosition ); // Barnyard-NX: was TINT, truncated the pointer
+					CT_WORD iProj     = AsInt( pProjectile ); // Barnyard-NX: was TINT, truncated the pointer
 
 					TBOOL bTestWorld = pProjectile->bHit ||
 					    ( !TestProjectileVsAll( iList, &vNewPosition.x, iProj ) &&

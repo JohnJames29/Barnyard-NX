@@ -168,3 +168,54 @@ private:
 	inline static CreateShaders_t ms_fnCreateShadersCb = TNULL;
 #endif // BARNYARD_COMMUNITY_PATCH
 };
+
+// Barnyard-NX: work counted in a world frame, reported with the [renderbench] timings (deko3d.ini bench=1)
+enum BNXCOUNT
+{
+	BNXCOUNT_INSTANCES_TESTED,
+	BNXCOUNT_INSTANCES_IN_RANGE,
+	BNXCOUNT_INSTANCES_DRAWN,
+	BNXCOUNT_TREES_TESTED,
+	BNXCOUNT_TREES_IN_RANGE,
+	BNXCOUNT_TREES_DRAWN,
+	BNXCOUNT_INSTANCE_MESHES,    // mesh Render calls by AInstanceManager
+	BNXCOUNT_TREE_MESHES,        // trunk mesh Render calls by ATreeManager
+	BNXCOUNT_FOB_MESHES,         // foliage (FOB) mesh Render calls by ATreeManager
+	BNXCOUNT_SKIN_PACKETS,       // packets drawn by the skin shader
+	BNXCOUNT_SKIN_INSTANCED,     // of them, gathered into instanced draws
+	BNXCOUNT_SKIN_INSTANCE_DRAWS,// instanced draws issued
+	BNXCOUNT_SKIN_BLENDED,       // not instanced: blended (material or fading alpha)
+	BNXCOUNT_SKIN_MULTI,         // not instanced: several submeshes or bones
+	BNXCOUNT_WORLD_PACKETS,      // packets drawn by the world shader
+	BNXCOUNT_WORLD_BATCHED,      // of them, appended to a strip batch
+	BNXCOUNT_SKIN_END_FULL,      // instanced draws ended because MAX_INSTANCES were gathered
+	BNXCOUNT_SKIN_END_MESH,      // ended by a packet of another mesh or lighting
+	BNXCOUNT_SKIN_REPEAT,        // instanced draws of a mesh already drawn instanced in this frame
+	BNXCOUNT_NUMOF
+};
+
+// CPU time of the steps inside the tree and instance phases
+enum BNXSUB
+{
+	BNXSUB_INST_SECTIONS, // visible locator sections
+	BNXSUB_INST_FILL,     // range and frustum tests, render list
+	BNXSUB_INST_PACKETS,  // render packets of the listed instances
+	BNXSUB_TREE_SECTIONS,
+	BNXSUB_TREE_FILL,
+	BNXSUB_TREE_PACKETS,
+	BNXSUB_NUMOF
+};
+
+#ifdef TOSHI_SKU_SWITCH
+extern TUINT32 g_aBnxRenderCounts[ BNXCOUNT_NUMOF ];
+extern TUINT64 g_aBnxSubTicks[ BNXSUB_NUMOF ];
+extern TUINT32 g_uiBnxFrame; // world frames rendered, for per-frame bookkeeping of the counters
+TUINT64        BnxTick();
+#  define BNX_COUNT( WHAT, N ) ( g_aBnxRenderCounts[ WHAT ] += ( N ) )
+#  define BNX_SUB_START( VAR ) TUINT64 VAR = BnxTick()
+#  define BNX_SUB( WHAT, VAR ) do { const TUINT64 uiBnxNow = BnxTick(); g_aBnxSubTicks[ WHAT ] += uiBnxNow - VAR; VAR = uiBnxNow; } while ( 0 )
+#else
+#  define BNX_COUNT( WHAT, N )
+#  define BNX_SUB_START( VAR )
+#  define BNX_SUB( WHAT, VAR )
+#endif

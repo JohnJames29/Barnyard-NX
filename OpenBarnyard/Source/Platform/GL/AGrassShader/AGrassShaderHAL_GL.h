@@ -4,6 +4,10 @@
 #include <Render/TOrderTable.h>
 
 #include "Platform/GL/TGLHeaders.h"
+#include <Platform/GL/TRenderInterface_GL.h>
+#include <Platform/GL/TVertexBlockResource_GL.h>
+#include <Platform/GL/TIndexBlockResource_GL.h>
+#include <Platform/GL/TIndexPoolResource_GL.h>
 
 namespace Toshi
 {
@@ -30,7 +34,11 @@ public:
 		CONSTANT_FOG        = 10,
 		CONSTANT_FOGCOLOUR  = 11,
 		CONSTANT_STAGES     = 12,
+		CONSTANT_LAYERS     = 13, // instanced: 2 per layer (offset; UV scale, texture stage on)
 	};
+
+	// The base and up to 5 shell layers of a grass mesh, drawn as instances of one draw
+	static constexpr TINT MAX_LAYERS = 5;
 
 public:
 	AGrassShaderHAL();
@@ -57,8 +65,15 @@ public:
 
 private:
 	void UpdateAnimation();
+	void RenderInstanced( class AGrassMeshHAL* a_pMesh, Toshi::TIndexPoolResource* a_pIndexPool, const Toshi::TIndexBlockResource::HALBuffer& a_rIndexBuffer,
+	                      const Toshi::TVertexBlockResource::HALBuffer& a_rVertexBuffer );
 
 private:
 	Toshi::TOrderTable  m_oOrderTable;
 	GLuint m_uiProgram;
+	GLuint m_uiProgramInstanced = 0; // 0: every layer is a draw of its own
+
+	// The texture stages the instanced draws use besides stage 0, restored after the flush
+	Toshi::TRenderGLInterface::TEXTURESTAGE m_aSavedStages[ MAX_LAYERS ];
+	TBOOL                                   m_bStagesSaved = TFALSE;
 };

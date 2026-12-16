@@ -83,8 +83,8 @@ TBOOL ACollisionObjectBox::CollideShape( void* a_pOther, void* a_pShape, void* a
 		// Make sure the model instance uses the transform of the object
 		if ( pOther->IsA( &TGetClass( ACollisionObjectModel ) ) == TTRUE )
 		{
-			// NOTE: ACollisionObjectModel isn't reconstructed yet, its transform object is at 0x44
-			pModelInstance->SetTransformObject( TREINTERPRETCAST( TTransformObject*, TREINTERPRETCAST( TUINTPTR, pOther ) + 0x44 ) );
+			// Barnyard-NX: was the 32-bit offset +0x44 of ACollisionObjectModel
+			pModelInstance->SetTransformObject( &TSTATICCAST( ACollisionObjectModel, pOther )->GetTransformObject() );
 		}
 		else if ( pOther->IsA( &TGetClass( ACollisionObjectMesh ) ) == TTRUE )
 		{

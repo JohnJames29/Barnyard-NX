@@ -97,7 +97,11 @@ struct CellSphereTreeLeafNode
 
 	struct CellSphereTreeBranchNode* End()
 	{
-		return (struct CellSphereTreeBranchNode*)TAlignPointerUp( ( (TUINT16*)( this + 1 ) ) + m_uiNumMeshes );
+		// Barnyard-NX: the tree is 32-bit TRB data, aligned to 4 bytes. TAlignPointerUp's default is the size of a
+		// pointer, 8 on ARM64, which puts the next node 4 bytes off after some leaves: the walk of a fully visible
+		// subtree then read garbage and stopped early, so the cells after it were not drawn (camera dependent holes
+		// in the terrain)
+		return (struct CellSphereTreeBranchNode*)TAlignPointerUp( ( (TUINT16*)( this + 1 ) ) + m_uiNumMeshes, 4 );
 	}
 };
 

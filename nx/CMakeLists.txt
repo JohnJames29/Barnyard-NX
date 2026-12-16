@@ -19,10 +19,33 @@ if( NOT CMAKE_BUILD_TYPE )
 	set( CMAKE_BUILD_TYPE Release )
 endif()
 
-set( BNX_VERSION "0.92.0" )
+set( BNX_VERSION "1.0.0" )
 option( BNX_DIAG "Diagnostic build: keep warnings instead of -w" OFF )
 option( BNX_LAYOUT_DIAG "Diagnostic build: check all TSTATICASSERTs of the game" OFF )
 option( BNX_FINAL "Shipping build: disable the developer menu and verbose tracing" ON )
+# BNX_LTO: measured slower under Ryujinx (2026-12-13, Whole World Bike Race, same work counts: instances 4.4-4.7 ms
+# against 3.2-3.5, trees 2.1-2.2 against 1.6-1.7). Off until a console A/B says otherwise
+option( BNX_LTO "Link-time optimisation of the whole executable (gcc -flto)" OFF )
+if( BNX_LTO )
+	set( CMAKE_INTERPROCEDURAL_OPTIMIZATION ON )
+endif()
+# BNX_O3: -O3 instead of -O2 for Release. Under Ryujinx (2026-12-14, Whole World Bike Race start, same work counts)
+# CPU record 7.20-7.42 ms against 7.41-7.70, within the run-to-run spread, for a 4% larger executable (14.86 MB
+# against 14.28 MB), which costs instruction cache on the console. Off until a console A/B says otherwise
+option( BNX_O3 "Optimise Release builds with -O3" OFF )
+if( BNX_O3 )
+	string( REPLACE "-O2" "-O3" CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}" )
+	string( REPLACE "-O2" "-O3" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}" )
+endif()
+# BNX_DEV_ROOT: a development build that writes its saves, log, settings and benchmark files only to this folder
+# (for example sdmc:/switch/Barnyard-NX-dev) and reads the game's data from sdmc:/switch/Barnyard-NX, so it can run
+# on a console beside the installed release without touching its saves. Empty: the release layout
+set( BNX_DEV_ROOT "" CACHE STRING "Development build's own folder for everything it writes (empty: the release layout)" )
+set( BNX_RENDERER "deko3d" CACHE STRING "Renderer: gl (OpenGL through Mesa nouveau) or deko3d (native, Toshi/Source/Platform/DK)" )
+set_property( CACHE BNX_RENDERER PROPERTY STRINGS gl deko3d )
+if( NOT BNX_RENDERER MATCHES "^(gl|deko3d)$" )
+	message( FATAL_ERROR "BNX_RENDERER must be gl or deko3d" )
+endif()
 set( BNX_SWAP_INTERVAL 2 CACHE STRING "Vertical blanks per frame: 2 = even 30 FPS (the target), 1 = up to 60 FPS" )
 
 #--------------------------------------------------------------------------------------------------
@@ -35,7 +58,9 @@ target_compile_definitions( bnx_settings INTERFACE
 	TOSHI_SKU_POSIX
 	$<$<BOOL:${BNX_FINAL}>:TOSHI_FINAL>
 	BNX_SWAP_INTERVAL=${BNX_SWAP_INTERVAL}
+	$<$<BOOL:${BNX_DEV_ROOT}>:BNX_DEV_ROOT="${BNX_DEV_ROOT}">
 	TRENDERINTERFACE_GL
+	$<$<STREQUAL:${BNX_RENDERER},deko3d>:BNX_DEKO3D>
 	BARNYARD_COMMUNITY_PATCH
 	USE_ATOMIC
 	NOMINMAX
@@ -93,12 +118,29 @@ list( APPEND TOSHI_SRC ${S} ${ROOT}/Toshi/Source/Platform/WASM/TThread_WASM.cpp
 	${ROOT}/Toshi/Source/Platform/WASM/TStringHelper_WASM.cpp
 	${ROOT}/Toshi/Source/Platform/WASM/T2Atomic_WASM.cpp )
 list( FILTER TOSHI_SRC EXCLUDE REGEX "/(TMSWindow|TMouse_GL)\\.cpp$" )
+if( BNX_RENDERER STREQUAL "deko3d" )
+	# The same TRenderGLInterface, drawn with deko3d; the shaders are the GL ones compiled to DKSH
+	# (nx/generated/dk_shaders.inc, made by nx/tools/dk_shaders.py)
+	list( FILTER TOSHI_SRC EXCLUDE REGEX "/TRenderInterface_GL\\.cpp$" )
+	list( APPEND TOSHI_SRC ${ROOT}/Toshi/Source/Platform/DK/TRenderInterface_DK.cpp )
+	# BNX_DK_VALIDATE links the debug libdeko3d, which reports every misuse of the API through the device's
+	# debug callback (TERROR in the log); for test builds only
+	option( BNX_DK_VALIDATE "Link the validating debug build of deko3d" OFF )
+	if( BNX_DK_VALIDATE )
+		set( BNX_GFX_LIBS deko3dd )
+	else()
+		set( BNX_GFX_LIBS deko3d )
+	endif()
+else()
+	set( BNX_GFX_LIBS glad EGL glapi drm_nouveau )
+endif()
 
 find_package( PkgConfig REQUIRED )
 pkg_check_modules( SDL2 REQUIRED IMPORTED_TARGET sdl2 )
 
 add_library( toshi STATIC ${TOSHI_SRC} )
-target_link_libraries( toshi PUBLIC bnx_settings PkgConfig::SDL2 glad EGL glapi drm_nouveau )
+target_link_libraries( toshi PUBLIC bnx_settings PkgConfig::SDL2 ${BNX_GFX_LIBS} )
+target_include_directories( toshi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/generated )
 target_compile_definitions( toshi PRIVATE TOSHI_USER_ENGINE MODAPI_HOST )
 # Legal notice splash image, embedded with .incbin (Toshi/Source/Platform/Switch/TLegalNotice_Switch.cpp)
 set_source_files_properties( ${ROOT}/Toshi/Source/Platform/Switch/TLegalNotice_Switch.cpp PROPERTIES
@@ -158,7 +200,12 @@ target_include_directories( Barnyard-NX PRIVATE
 target_compile_options( Barnyard-NX PRIVATE "SHELL:-include nx_gcc_compat.h -include pch.h" )
 
 
-nx_generate_nacp( Barnyard-NX.nacp NAME "Barnyard-NX" AUTHOR "JohnJames" VERSION ${BNX_VERSION} )
+if( BNX_DEV_ROOT )
+	set( BNX_TITLE "Barnyard-NX (dev)" )
+else()
+	set( BNX_TITLE "Barnyard-NX" )
+endif()
+nx_generate_nacp( Barnyard-NX.nacp NAME "${BNX_TITLE}" AUTHOR "JohnJames" VERSION ${BNX_VERSION} )
 # NRO icon: 256x256 baseline JPEG. nx/icon-local.jpg (the user's own icon art, kept out of Git like the game
 # assets) is used when present, otherwise the generic nx/icon.jpg
 if( EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/icon-local.jpg )

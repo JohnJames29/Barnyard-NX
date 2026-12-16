@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Render/ARenderer.h"
 #include "AWorldShader_GL.h"
 #include "AWorldMaterial_GL.h"
 #include "AWorldMesh_GL.h"
@@ -48,6 +49,9 @@ layout( location = 3 ) in vec2 a_vUV;
 out vec4 v_vColour;
 out vec2 v_vUV0;
 out vec2 v_vUV1;
+#  ifdef VERTEX_FOG
+out float v_fFog;
+#  endif
 
 void main()
 {
@@ -59,6 +63,9 @@ void main()
 	v_vColour   = saturate( vColour );
 	v_vUV0      = g_vUVOffsets.xy + a_vUV;
 	v_vUV1      = g_vUVOffsets.zw + a_vUV;
+#  ifdef VERTEX_FOG
+	v_fFog = FogFactor( gl_Position.w, g_vFog );
+#  endif
 }
 
 #else
@@ -66,6 +73,12 @@ void main()
 in vec4 v_vColour;
 in vec2 v_vUV0;
 in vec2 v_vUV1;
+#  ifdef VERTEX_FOG
+in float v_fFog;
+#    define FOG_FACTOR v_fFog
+#  else
+#    define FOG_FACTOR ( ( g_vFog.z - 1.0 / gl_FragCoord.w ) / ( g_vFog.z - g_vFog.y ) )
+#  endif
 
 uniform sampler2D g_Texture0;
 uniform sampler2D g_Texture1;
@@ -89,7 +102,7 @@ void main()
 
 	// D3DFOG_LINEAR
 	if ( g_vFog.x != 0.0 )
-		vColour.rgb = mix( g_vFogColour.rgb, vColour.rgb, saturate( ( g_vFog.z - 1.0 / gl_FragCoord.w ) / ( g_vFog.z - g_vFog.y ) ) );
+		vColour.rgb = mix( g_vFogColour.rgb, vColour.rgb, saturate( FOG_FACTOR ) );
 
 	o_vColour = vColour;
 }
@@ -244,6 +257,7 @@ void AWorldShaderHAL::Render( TRenderPacket* a_pRenderPacket )
 		TMatrix44 mMVPTransposed;
 		mMVPTransposed.Transpose( mMVP );
 
+		BNX_COUNT( BNXCOUNT_WORLD_PACKETS, 1 );
 		auto pBatchMesh      = TSTATICCAST( AWorldMeshHAL, a_pRenderPacket->GetMesh() );
 		auto pBatchIndexPool = TSTATICCAST( TIndexPoolResource, pBatchMesh->GetSubMesh( 0 )->pIndexPool );
 		auto pBatchPool      = TSTATICCAST( TVertexPoolResource, pBatchMesh->GetVertexPool() );
@@ -261,6 +275,7 @@ void AWorldShaderHAL::Render( TRenderPacket* a_pRenderPacket )
 			if ( bCanBatch && bIsWater == m_bBatchIsWater && TUtil::MemCompare( &mMVPTransposed, &m_oBatchMVP, sizeof( m_oBatchMVP ) ) == 0 &&
 			     pRender->AddStripToBatch( pIndices, pBatchIndexPool->GetNumIndices(), oBatchVertices.apVertexBuffers[ 0 ], sizeof( WorldVertex ), oBatchVertices.uiVertexOffset * sizeof( WorldVertex ) ) )
 			{
+				BNX_COUNT( BNXCOUNT_WORLD_BATCHED, 1 );
 				return;
 			}
 

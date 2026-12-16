@@ -143,7 +143,17 @@ TBOOL AUnitActor::OnSequenceEvent( TINT a_iEvent, const void* a_pEventData )
 		else if ( !strUnit.IsEmpty() )
 		{
 			AAnimatableObjectManager* pAnimObjManager = AAnimatableObjectManager::GetSingleton();
-			AAnimatableObject*        pAnimObj        = pAnimObjManager->CreateAnimatableObject( pAnimObjManager->FindType( strUnit ), this, 0 );
+			AAnimatableObjectType*    pType           = pAnimObjManager->FindType( strUnit );
+
+			// Barnyard-NX: the debug sequence preview doesn't load the types of minigame sequences (SSVEG_Intro attaches
+			// 'carrot'), an object without a type has no model and crashed below
+			if ( !pType )
+			{
+				TWARN( "AUnitActor: attachToParentNode: type '%s' isn't loaded\n", strUnit.GetString() );
+				return TTRUE;
+			}
+
+			AAnimatableObject* pAnimObj = pAnimObjManager->CreateAnimatableObject( pType, this, 0 );
 
 			pAnimObj->SetSkeletonUpdating( TTRUE, TTRUE );
 			pAnimObjManager->AttachObject( pAnimObj, GetAnimatableObject(), TPString8(), strParentBone, TVector4::VEC_ZERO, TQuaternion::IDENTITY, 1.0f );

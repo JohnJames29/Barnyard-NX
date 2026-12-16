@@ -1001,7 +1001,7 @@ TBOOL ACowTippingMiniGameState::GivePowerUp( CT_WORD a_iUnk1 )
 			SelectAmmoList();
 	}
 
-	AGUI2TextBox* pTextBox = TREINTERPRETCAST( AGUI2TextBox*, TREINTERPRETCAST( TUINTPTR, &m_oAmmoCounter ) + 0x54 );
+	AGUI2TextBox* pTextBox = &m_oAmmoCounter.m_oText; // Barnyard-NX: was the 32-bit offset +0x54
 	const TWCHAR* wszText;
 
 	switch ( iPowerUp )

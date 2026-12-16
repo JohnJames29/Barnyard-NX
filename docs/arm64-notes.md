@@ -47,8 +47,21 @@ Conversion tool: `nx/tools/tptr32_convert.py <file> <Struct...>` (pointer member
 | Hard-coded 32-bit object sizes | `T2ObjectPool<AQuestInstance, 1, 64>` | slot = max(size, `sizeof(T)`) aligned |
 | Struct aliasing a container | `AKinematicsObstructionLists::List` over `T2Vector` | `alignas(T)` element buffer in `T2Vector` |
 | LP64 heap footer | `TMemory` block footer and rounding | `TMEMORY_ROUNDUP` 8, `MemBlockFooter` sized like `MemNode` |
+| Pointer-size alignment of TRB data | `CellSphereTreeLeafNode::End()` aligned to `sizeof(void*)` (terrain holes) | align to the data's 4 bytes |
+| Runtime fields by 32-bit byte offset | Cow Tipping HUD, ammo, cow, projectile and enemy fields; `ACollisionObjectBox` model transform | named field accesses |
+| Owner found from a member by a 32-bit offset | `ADartFireHudElement::Canvas` used `this - 0x14` (Darts crash) | `offsetof( ADartFireHudElement, m_oCanvas )` |
+| Runtime array aligned for 4-byte data | `TSkeleton` animations after an odd bone count | aligned for `TAnimation` |
 
 ## Diagnostics
+
+`TSTATICASSERT` is compiled out in game code. Layouts that are copied or saved
+as raw bytes use `static_assert` (Cow Tipping tuning blocks, high score
+records).
+
+Reading 32-bit TRB event data at raw byte offsets is fine; offsets into
+runtime C++ objects are not. A search on 2026-12-13 found no other
+owner-from-member offsets, and the remaining fixed-size raw copies (high
+scores, Cow Tipping tuning, Whack-a-Racc levels) only cover 4-byte fields.
 
 `-DBNX_DIAG=ON` keeps the `-fpermissive` diagnostics (pointer truncations) that the normal build hides with `-w`.
 

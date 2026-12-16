@@ -3,6 +3,68 @@
 #include "TSystem.h"
 #include "TTask.h"
 
+#ifdef TOSHI_SKU_SWITCH
+#  include <switch.h>
+#  include "Platform/Switch/TSwitch.h"
+
+// Barnyard-NX: CPU time of every task's OnUpdate (its children excluded), logged every 600 frames as [taskbench].
+// Enabled by the renderer's benchmark option (deko3d.ini bench=1)
+TBOOL g_bBnxTaskBench = TFALSE;
+
+namespace
+{
+struct TaskBenchEntry
+{
+	const TCHAR* szName;
+	TUINT64      uiTicks;
+	TUINT64      uiMaxTicks; // longest single update in the window
+};
+
+TaskBenchEntry s_aTaskBench[ 64 ];
+TINT           s_iNumTaskBench    = 0;
+TUINT32        s_uiTaskBenchFrame = 0;
+
+void TaskBenchAdd( const TCHAR* a_szName, TUINT64 a_uiTicks )
+{
+	TINT i = 0;
+	while ( i < s_iNumTaskBench && s_aTaskBench[ i ].szName != a_szName ) i++;
+
+	if ( i == s_iNumTaskBench )
+	{
+		if ( s_iNumTaskBench == TARRAYSIZE( s_aTaskBench ) ) return;
+		s_aTaskBench[ s_iNumTaskBench++ ] = { a_szName, 0, 0 };
+	}
+
+	s_aTaskBench[ i ].uiTicks += a_uiTicks;
+	if ( a_uiTicks > s_aTaskBench[ i ].uiMaxTicks ) s_aTaskBench[ i ].uiMaxTicks = a_uiTicks;
+}
+
+void TaskBenchEndFrame()
+{
+	constexpr TUINT32 WINDOW = 600;
+	if ( ++s_uiTaskBenchFrame < WINDOW ) return;
+
+	// Sorted by total time, the eight most expensive
+	for ( TINT a = 0; a < s_iNumTaskBench; a++ )
+		for ( TINT b = a + 1; b < s_iNumTaskBench; b++ )
+			if ( s_aTaskBench[ b ].uiTicks > s_aTaskBench[ a ].uiTicks ) std::swap( s_aTaskBench[ a ], s_aTaskBench[ b ] );
+
+	TCHAR szLine[ 768 ];
+	TINT  iLen = 0;
+	for ( TINT a = 0; a < s_iNumTaskBench && a < 8; a++ )
+	{
+		iLen += snprintf( szLine + iLen, sizeof( szLine ) - iLen, "%s %.2f/%.2f; ", s_aTaskBench[ a ].szName,
+		                  armTicksToNs( s_aTaskBench[ a ].uiTicks ) / 1000000.0 / WINDOW, armTicksToNs( s_aTaskBench[ a ].uiMaxTicks ) / 1000000.0 );
+		if ( iLen >= TINT( sizeof( szLine ) ) ) break;
+	}
+
+	Switch_LogDiagnostic( "taskbench", "%u frames, ms avg/max per task: %s\n", WINDOW, szLine );
+	s_iNumTaskBench    = 0;
+	s_uiTaskBenchFrame = 0;
+}
+} // namespace
+#endif
+
 //-----------------------------------------------------------------------------
 // Enables memory debugging.
 // Note: Should be the last include!
@@ -96,6 +158,10 @@ void TScheduler::Update()
 
 	DestroyDyingTasks( m_TaskTree.ChildOfRoot() );
 	UpdateActiveTasks( m_TaskTree.ChildOfRoot() );
+
+#ifdef TOSHI_SKU_SWITCH
+	if ( g_bBnxTaskBench ) TaskBenchEndFrame();
+#endif
 }
 
 // $Barnyard: FUNCTION 006bcb40
@@ -174,7 +240,16 @@ void TScheduler::UpdateActiveTasks( TTask* task )
 		TBOOL recurse = TTRUE;
 		if ( currentTask->IsCreated() && currentTask->IsActive() )
 		{
-			recurse = currentTask->OnUpdate( m_DeltaTime );
+#ifdef TOSHI_SKU_SWITCH
+			if ( g_bBnxTaskBench )
+			{
+				const TUINT64 uiStart = armGetSystemTick();
+				recurse               = currentTask->OnUpdate( m_DeltaTime );
+				TaskBenchAdd( currentTask->GetClass()->GetName(), armGetSystemTick() - uiStart );
+			}
+			else
+#endif
+				recurse = currentTask->OnUpdate( m_DeltaTime );
 		}
 
 		if ( currentTask->Child() != TNULL && recurse )

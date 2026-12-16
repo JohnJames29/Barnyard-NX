@@ -1,5 +1,16 @@
 # Barnyard-NX changelog
 
+## v1.0.0
+
+**Stable 60 FPS in both docked and handheld modes at stock clocks, including the Enhanced graphics preset. No overclocking required.**
+
+- Native deko3d renderer with significantly improved rendering performance at 1080p docked and 720p handheld.
+- Improved frame pacing and controller responsiveness, with less stuttering during gameplay.
+- Improved audio streaming and synchronization.
+- Fixed missing terrain and optimized daytime and nighttime rendering.
+- Improved stability across the campaign and minigames.
+- The web installer supports fresh installations and upgrades from v0.92.0. Updates preserve existing saves and graphics settings.
+
 ## v0.92.0 (2026-12-12)
 
 A major update introducing graphics customization, language selection, improved Nintendo Switch controls and a new

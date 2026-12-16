@@ -3,6 +3,8 @@
 #include "TNativeFile_Switch.h"
 #include "TNativeFile_SwitchWin32.h"
 #include <malloc.h>
+#include <switch.h>
+#include "Platform/Switch/TSwitch.h"
 
 //-----------------------------------------------------------------------------
 // Enables memory debugging.
@@ -201,6 +203,26 @@ TNativeFile::~TNativeFile()
 }
 
 // $Barnyard: FUNCTION 006dce20
+// Barnyard-NX: file operations that took 3 ms or more go to the log (at most 2000 lines), with the thread and the
+// handle: what stalls the game thread on the console (2026-12-16)
+#ifndef TOSHI_FINAL
+static void NxSlowFile( const char* a_szWhat, TUINT64 a_uiStart, HANDLE a_hFile, TSIZE a_uiBytes, const char* a_szName )
+{
+	static std::atomic<int> s_iLines{ 0 };
+	const TUINT64           uiUs = armTicksToNs( armGetSystemTick() - a_uiStart ) / 1000;
+	if ( uiUs < 3000 || s_iLines.fetch_add( 1 ) >= 2000 ) return;
+	char szLine[ 320 ];
+	snprintf( szLine, sizeof( szLine ), "[file] %s %.1f ms, thread %p, handle %p, %zu bytes%s%s\n", a_szWhat, uiUs / 1000.0f, (void*)threadGetSelf(),
+	          (void*)a_hFile, size_t( a_uiBytes ), a_szName ? ", " : "", a_szName ? a_szName : "" );
+	Switch_Log( szLine );
+}
+#  define NX_FILE_TIMER_START() const TUINT64 uiFileStart = armGetSystemTick()
+#  define NX_FILE_TIMER_END( what, handle, bytes, name ) NxSlowFile( what, uiFileStart, handle, bytes, name )
+#else
+#  define NX_FILE_TIMER_START()
+#  define NX_FILE_TIMER_END( what, handle, bytes, name )
+#endif
+
 TBOOL TNativeFile::LoadBuffer( TUINT32 bufferPos )
 {
 	DWORD lpNumberOfBytesRead;
@@ -214,7 +236,10 @@ TBOOL TNativeFile::LoadBuffer( TUINT32 bufferPos )
 			if ( m_RBufferPosition != bufferPos ) return TFALSE;
 		}
 
-		if ( ReadFile( m_Handle, m_RBuffer, BUFFER_SIZE, &lpNumberOfBytesRead, TNULL ) == 0 )
+		NX_FILE_TIMER_START();
+		const BOOL    bRead   = ReadFile( m_Handle, m_RBuffer, BUFFER_SIZE, &lpNumberOfBytesRead, TNULL );
+		NX_FILE_TIMER_END( "buffered read", m_Handle, BUFFER_SIZE, TNULL );
+		if ( bRead == 0 )
 		{
 			TERROR( "TNativeFile::LoadBuffer: read at %u failed, errno %u (%s)\n", bufferPos, GetLastError(), strerror( int( GetLastError() ) ) );
 			return TFALSE;
@@ -282,7 +307,10 @@ TINT TNativeFile::ReadUnbuffered( LPVOID dst, TUINT size )
 		m_Position = m_RBufferPosition;
 	}
 
-	if ( ReadFile( m_Handle, dst, size, &lpNumberOfBytesRead, TNULL ) == 0 )
+	NX_FILE_TIMER_START();
+	const BOOL    bRead   = ReadFile( m_Handle, dst, size, &lpNumberOfBytesRead, TNULL );
+	NX_FILE_TIMER_END( "read", m_Handle, size, TNULL );
+	if ( bRead == 0 )
 	{
 		TERROR( "TNativeFile::ReadUnbuffered: %u bytes at %d failed, errno %u (%s)\n", size, m_Position, GetLastError(), strerror( int( GetLastError() ) ) );
 		return 0;
@@ -619,8 +647,10 @@ TBOOL TNativeFile::Open( const TString8& a_FileName, TFILEMODE a_Mode )
 		dwShareMode |= FILE_SHARE_READ;
 #endif // BARNYARD_COMMUNITY_PATCH
 
-	const int iRetriesBefore = Nx_iRetries.load();
-	m_Handle                 = CreateFileA( a_FileName.GetString(), dwDesiredAccess, dwShareMode, NULL, dwCreationDisposition, NULL, NULL );
+	const int     iRetriesBefore = Nx_iRetries.load();
+	NX_FILE_TIMER_START();
+	m_Handle                     = CreateFileA( a_FileName.GetString(), dwDesiredAccess, dwShareMode, NULL, dwCreationDisposition, NULL, NULL );
+	NX_FILE_TIMER_END( "open", m_Handle, 0, a_FileName.GetString() );
 
 	if ( Nx_iRetries.load() != iRetriesBefore )
 		TWARN( "TNativeFile::Open: '%s' needed %d retries (%s)\n", a_FileName.GetString(), Nx_iRetries.load() - iRetriesBefore, m_Handle != INVALID_HANDLE_VALUE ? "opened" : "failed" );
@@ -673,7 +703,9 @@ TBOOL TNativeFile::Open( const TString8& a_FileName, TFILEMODE a_Mode )
 void TNativeFile::Close()
 {
 	FlushWriteBuffer();
+	NX_FILE_TIMER_START();
 	CloseHandle( m_Handle );
+	NX_FILE_TIMER_END( "close", m_Handle, 0, TNULL );
 
 	m_Handle          = INVALID_HANDLE_VALUE;
 	m_Position        = -1;

@@ -1,12 +1,12 @@
 {
-	"version": "0.92.0",
+	"version": "1.0.0",
 	"source": "https://github.com/JohnJames29/Barnyard-NX",
 	"files": [
 		{
 			"path": "release/Barnyard-NX.nro",
 			"target": "Barnyard-NX.nro",
-			"size": 13996731,
-			"sha256": "e976ffff3d71e5e8f83a2b2b3e85c264240c4f1a5597becfc61f39d3144e0a0d"
+			"size": 14131899,
+			"sha256": "8951b74e7552e2cf93eef0552ce0ac168d70884245466ca7157d875e7657d450"
 		},
 		{
 			"path": "release/Data/Textures/Misc/PC_Arrow_Keys.tga",
@@ -161,14 +161,44 @@
 		{
 			"path": "release/licenses/OpenBarnyard-License.md",
 			"target": "licenses/OpenBarnyard-License.md",
-			"size": 1151,
-			"sha256": "64b4ec4e41ea0d1269a4dc73096d36b22ab131ce70a854ec61d6d3193e3a768f"
+			"size": 1150,
+			"sha256": "f00bd6661233e466335889811cce0bae0a44e0143a9f7732f3ea808cb21f730d"
 		},
 		{
 			"path": "release/licenses/Kenney-Input-Prompts-CC0.txt",
 			"target": "licenses/Kenney-Input-Prompts-CC0.txt",
-			"size": 708,
-			"sha256": "ca2f58f80f903512119da5828868199478119818cd7ecffb303d625cb74cbb5a"
+			"size": 680,
+			"sha256": "f4bb906ea755dd39a3c0277114a17776b3dbb1d58d3f9191eeae5d2c493a21e3"
+		},
+		{
+			"path": "release/licenses/Third-Party-Notices.md",
+			"target": "licenses/Third-Party-Notices.md",
+			"size": 1406,
+			"sha256": "0ca57011e612667cc11c439f5b7fdba62c062a2c25d1bf0f35bd6c5200a6fb73"
+		},
+		{
+			"path": "release/licenses/third-party/SDL2-zlib.txt",
+			"target": "licenses/third-party/SDL2-zlib.txt",
+			"size": 878,
+			"sha256": "1852c8549e3d154687197d46abababd3e8faae035f19991b2ca850fa3a43ad57"
+		},
+		{
+			"path": "release/licenses/third-party/deko3d-zlib.txt",
+			"target": "licenses/third-party/deko3d-zlib.txt",
+			"size": 853,
+			"sha256": "a0b4cee8af79009481c8dd619bf51c1c909f92893b44c51e0b6dfb27fb7edd83"
+		},
+		{
+			"path": "release/licenses/third-party/libnx-ISC.md",
+			"target": "licenses/third-party/libnx-ISC.md",
+			"size": 732,
+			"sha256": "1583be3ff52a6641813cb81394124c18bf2ad225efd03f2f59abcb72f0d8e293"
+		},
+		{
+			"path": "release/licenses/third-party/plume-MIT.txt",
+			"target": "licenses/third-party/plume-MIT.txt",
+			"size": 1083,
+			"sha256": "761ecab744d5ed0528b5b794239abaa6f62bd5bd36fc1980b3cb98c48ce32868"
 		}
 	]
 }

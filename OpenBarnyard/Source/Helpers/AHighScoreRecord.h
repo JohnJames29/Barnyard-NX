@@ -31,4 +31,4 @@ struct AHighScoreRecord
 	TFLOAT aScores[ NUM_SCORES ];  // 0x30, 0 if none
 };
 
-TSTATICASSERT( sizeof( AHighScoreRecord ) == 0x44 );
+static_assert( sizeof( AHighScoreRecord ) == 0x44 ); // Barnyard-NX: saved as raw bytes (TSTATICASSERT is off for game code)

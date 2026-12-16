@@ -5,6 +5,7 @@
 // Nintendo's labels are used, not the positions: A (right) confirms like Xbox A, B (bottom) goes back like Xbox B.
 #include "ToshiPCH.h"
 #include "Platform/WASM/Input/TInputDeviceController_WASM.h"
+#include "Platform/Switch/TSwitch.h"
 
 #include <switch.h>
 
@@ -76,6 +77,7 @@ void Switch_UpdatePads()
 	}
 
 	padUpdate( &s_oPad );
+	Switch_PadsPolled();
 
 	const u64 uiHeld   = padGetButtons( &s_oPad );
 	auto      pState   = TSTATICCAST( TInputWASMDeviceController::PadState, WASM_GetPadState() );

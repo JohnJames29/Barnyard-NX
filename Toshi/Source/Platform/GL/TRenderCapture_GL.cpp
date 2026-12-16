@@ -57,7 +57,15 @@ TBOOL TRenderCaptureGL::CaptureBackBuffer( TUINT a_uiBackBufferWidth, TUINT a_ui
 	if ( !pPixels )
 		return TFALSE;
 
+#ifdef BNX_DEKO3D
+	if ( !TRenderGLInterface::Interface()->ReadBackBuffer( pPixels ) )
+	{
+		TFree( pPixels );
+		return TFALSE;
+	}
+#else
 	glReadPixels( 0, 0, a_uiBackBufferWidth, a_uiBackBufferHeight, GL_RGBA, GL_UNSIGNED_BYTE, pPixels );
+#endif
 
 	TUINT uiBufferSize = 4 * m_iWidth * m_iHeight;
 	m_pBuffer          = TSTATICCAST( TUINT8, TMalloc( uiBufferSize ) );

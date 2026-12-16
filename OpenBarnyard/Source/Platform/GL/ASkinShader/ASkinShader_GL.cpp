@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Render/ARenderer.h"
 #include "ASkinShader_GL.h"
 #include "ASkinMesh_GL.h"
 #include "ASkinMaterial_GL.h"
@@ -8,6 +9,9 @@
 #include <Platform/GL/TTextureResourceHAL_GL.h>
 #include <Platform/GL/TVertexBlockResource_GL.h>
 #include <Platform/GL/TVertexPoolResource_GL.h>
+#ifdef TOSHI_SKU_SWITCH
+#  include <Platform/Switch/TSwitch.h>
+#endif
 #include <Platform/GL/TIndexBlockResource_GL.h>
 #include <Platform/GL/TIndexPoolResource_GL.h>
 
@@ -88,6 +92,9 @@ void SkinVertex( out vec4 a_vOutPosition, out vec3 a_vOutNormal )
 out vec4 v_vColour;
 out vec2 v_vUV;
 out vec2 v_vLightingUV;
+#  ifdef VERTEX_FOG
+out float v_fFog;
+#  endif
 
 #  ifdef INSTANCED
 out float v_fLightingLerp;
@@ -116,6 +123,9 @@ void main()
 
 	gl_Position = ToClipSpace( vPosition * mModelViewProjection );
 	v_vUV       = a_vUV;
+#  ifdef VERTEX_FOG
+	v_fFog = FogFactor( gl_Position.w, g_vFog );
+#  endif
 
 #  ifdef HD_LIGHTING
 	v_vColour     = vec4( 0.0, 0.0, 0.0, saturate( vAmbientColour.a ) );
@@ -133,6 +143,12 @@ void main()
 in vec4 v_vColour;
 in vec2 v_vUV;
 in vec2 v_vLightingUV;
+#  ifdef VERTEX_FOG
+in float v_fFog;
+#    define FOG_FACTOR v_fFog
+#  else
+#    define FOG_FACTOR ( ( g_vFog.z - 1.0 / gl_FragCoord.w ) / ( g_vFog.z - g_vFog.y ) )
+#  endif
 
 #  ifdef INSTANCED
 in float v_fLightingLerp;
@@ -143,7 +159,7 @@ uniform sampler2D g_Texture0;
 vec4 ApplyFog( vec4 a_vColour )
 {
 	if ( g_vFog.x != 0.0 )
-		a_vColour.rgb = mix( g_vFogColour.rgb, a_vColour.rgb, saturate( ( g_vFog.z - 1.0 / gl_FragCoord.w ) / ( g_vFog.z - g_vFog.y ) ) );
+		a_vColour.rgb = mix( g_vFogColour.rgb, a_vColour.rgb, saturate( FOG_FACTOR ) );
 
 	return a_vColour;
 }
@@ -158,6 +174,12 @@ uniform sampler2D g_Texture4;
 void main()
 {
 	vec4 vTexture   = texture( g_Texture0, v_vUV );
+
+#    ifdef EARLY_ALPHA
+	// The alpha only needs the base texture: a fragment the test discards skips the four lighting fetches
+	AlphaTest( vTexture.a * v_vColour.a, g_vAlphaTest );
+#    endif
+
 	vec4 vLighting0 = texture( g_Texture1, v_vLightingUV );
 	vec4 vLighting1 = texture( g_Texture2, v_vLightingUV );
 	vec4 vLighting2 = texture( g_Texture3, v_vLightingUV );
@@ -176,7 +198,9 @@ void main()
 	vColour.rgb = saturate( saturate( vTexture.rgb - vShadow.rgb ) + vHighlight.rgb );
 	vColour.a   = vTexture.a * v_vColour.a;
 
+#    ifndef EARLY_ALPHA
 	AlphaTest( vColour.a, g_vAlphaTest );
+#    endif
 	o_vColour = ApplyFog( vColour );
 }
 
@@ -285,7 +309,16 @@ TBOOL ASkinShaderHAL::Validate()
 	EnableHighEndSkinning( TTRUE );
 
 	m_uiProgram   = TRenderGLInterface::CompileProgram( s_szSkinShader );
-	m_uiProgramHD = TRenderGLInterface::CompileProgram( s_szSkinShader, "#define HD_LIGHTING\n" );
+	// Barnyard-NX: deko3d.ini earlyalpha=1 tests the alpha of the HD lighting shaders before their lighting fetches.
+	// Off by default: after a discard in part of a 2x2 quad, the lighting fetches of the quad's other pixels take their
+	// derivatives from lanes the GPU may treat differently, so the result is not proven identical. A console A/B
+	const TBOOL bEarlyAlpha =
+#ifdef TOSHI_SKU_SWITCH
+	    Switch_GetIniInt( "earlyalpha", 0 ) != 0;
+#else
+	    TFALSE;
+#endif
+	m_uiProgramHD = TRenderGLInterface::CompileProgram( s_szSkinShader, bEarlyAlpha ? "#define HD_LIGHTING\n#define EARLY_ALPHA\n" : "#define HD_LIGHTING\n" );
 
 	if ( !m_uiProgram || !m_uiProgramHD )
 	{
@@ -295,7 +328,7 @@ TBOOL ASkinShaderHAL::Validate()
 
 	// Without these every mesh is drawn on its own
 	m_uiProgramInstanced   = TRenderGLInterface::CompileProgram( s_szSkinShader, "#define INSTANCED\n" );
-	m_uiProgramInstancedHD = TRenderGLInterface::CompileProgram( s_szSkinShader, "#define HD_LIGHTING\n#define INSTANCED\n" );
+	m_uiProgramInstancedHD = TRenderGLInterface::CompileProgram( s_szSkinShader, bEarlyAlpha ? "#define HD_LIGHTING\n#define INSTANCED\n#define EARLY_ALPHA\n" : "#define HD_LIGHTING\n#define INSTANCED\n" );
 
 	return BaseClass::Validate();
 }
@@ -345,6 +378,19 @@ void ASkinShaderHAL::FlushInstances()
 
 	const TUINT uiNumInstances = m_uiNumInstances;
 	m_uiNumInstances           = 0;
+	BNX_COUNT( BNXCOUNT_SKIN_INSTANCE_DRAWS, 1 );
+	BNX_COUNT( BNXCOUNT_SKIN_INSTANCED, uiNumInstances );
+#ifdef TOSHI_SKU_SWITCH
+	{
+		static const void* s_apDrawn[ 256 ];
+		static TUINT32     s_uiDrawn = 0, s_uiFrame = 0;
+		if ( s_uiFrame != g_uiBnxFrame ) s_uiFrame = g_uiBnxFrame, s_uiDrawn = 0;
+		TBOOL bRepeat = TFALSE;
+		for ( TUINT32 i = 0; i < s_uiDrawn; i++ ) bRepeat |= s_apDrawn[ i ] == pMesh;
+		if ( bRepeat ) BNX_COUNT( BNXCOUNT_SKIN_REPEAT, 1 );
+		else if ( s_uiDrawn < 256 ) s_apDrawn[ s_uiDrawn++ ] = pMesh;
+	}
+#endif
 
 	pRender->SetShaders( m_bInstancedHD ? m_uiProgramInstancedHD : m_uiProgramInstanced, &s_oInputLayout );
 
@@ -486,12 +532,19 @@ void ASkinShaderHAL::Render( Toshi::TRenderPacket* a_pRenderPacket )
 	const TVector4 vLightDirWorld( vLightDir.x, vLightDir.y, vLightDir.z, 0.0f );
 
 	const TBOOL bBlend = pMaterial->GetBlendMode() != ASkinMaterial::BLENDMODE_DEFAULT || a_pRenderPacket->GetAlpha() < 1.0f;
+	BNX_COUNT( BNXCOUNT_SKIN_PACKETS, 1 );
+	BNX_COUNT( BNXCOUNT_SKIN_BLENDED, bBlend ? 1 : 0 );
+	BNX_COUNT( BNXCOUNT_SKIN_MULTI, !bBlend && ( pMesh->GetNumSubMeshes() != 1 || pMesh->GetSubMesh( 0 )->uiNumBones != 1 ) ? 1 : 0 );
 
 	// An opaque mesh of one submesh and one bone waits for more of the same mesh
 	if ( m_uiProgramInstanced && m_uiProgramInstancedHD && !bBlend && pMesh->GetNumSubMeshes() == 1 && pMesh->GetSubMesh( 0 )->uiNumBones == 1 )
 	{
 		if ( m_uiNumInstances != 0 && ( m_pInstancedMesh != pMesh || m_bInstancedHD != bHD || m_uiNumInstances == MAX_INSTANCES ) )
+		{
+			BNX_COUNT( BNXCOUNT_SKIN_END_FULL, m_uiNumInstances == MAX_INSTANCES ? 1 : 0 );
+			BNX_COUNT( BNXCOUNT_SKIN_END_MESH, m_uiNumInstances != MAX_INSTANCES ? 1 : 0 );
 			FlushInstances();
+		}
 
 		m_pInstancedMesh = pMesh;
 		m_bInstancedHD   = bHD;

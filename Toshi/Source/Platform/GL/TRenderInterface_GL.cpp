@@ -66,16 +66,15 @@ out vec4 o_vColour;
 // Discards the pixel when a_fAlpha fails the alpha test of TRenderGLInterface::GetAlphaTestParams
 void AlphaTest( float a_fAlpha, vec4 a_vParams )
 {
-	if ( a_vParams.x == 0.0 ) return;
+	float fRef = a_vParams.y;
 
-	float fRef  = a_vParams.y;
-	int   iFunc = int( a_vParams.z );
+	// The GL function less GL_NEVER is a mask of where the alpha passes: 1 below the reference, 2 at it, 4 above it
+	// (NEVER 0 ... ALWAYS 7). An alpha that compares as none of these (NaN) passes only where != does: NOTEQUAL and
+	// ALWAYS, the masks with 1 and 4. The same result as testing each function, in a few instructions
+	int iMask = int( a_vParams.z ) - 1;
+	int iCase = a_fAlpha < fRef ? 1 : ( a_fAlpha == fRef ? 2 : ( a_fAlpha > fRef ? 4 : 5 ) );
 
-	bool bPass = ( iFunc == 8 ) || ( iFunc == 2 && a_fAlpha < fRef ) || ( iFunc == 3 && a_fAlpha == fRef ) ||
-	    ( iFunc == 4 && a_fAlpha <= fRef ) || ( iFunc == 5 && a_fAlpha > fRef ) || ( iFunc == 6 && a_fAlpha != fRef ) ||
-	    ( iFunc == 7 && a_fAlpha >= fRef );
-
-	if ( !bPass ) discard;
+	if ( a_vParams.x != 0.0 && ( uint( iMask ) > 7u || ( iMask & iCase ) != iCase ) ) discard;
 }
 
 #endif

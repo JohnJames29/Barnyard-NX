@@ -6,6 +6,10 @@
 
 #include <Toshi/TSystem.h>
 
+#ifdef TOSHI_SKU_SWITCH
+#  include "Platform/Switch/TSwitch.h"
+#endif
+
 //-----------------------------------------------------------------------------
 // Enables memory debugging.
 // Note: Should be the last include!
@@ -92,9 +96,16 @@ AGameTimeManager::~AGameTimeManager()
 	}
 }
 
+#ifdef TOSHI_SKU_SWITCH
+static TBOOL s_bBenchHourSet = TFALSE; // deko3d.ini benchhour (OnUpdate)
+#endif
+
 // $Barnyard: FUNCTION 00546050
 TBOOL AGameTimeManager::Reset()
 {
+#ifdef TOSHI_SKU_SWITCH
+	s_bBenchHourSet = TFALSE;
+#endif
 	m_flTotalTime       = 0.0f;
 	m_iDateYear         = 1;
 	m_iDateMonth        = 1;
@@ -131,6 +142,17 @@ TBOOL AGameTimeManager::OnUpdate( TFLOAT a_fDeltaTime )
 
 	if ( m_bStopUpdate )
 		return TFALSE;
+
+#ifdef TOSHI_SKU_SWITCH
+	// Development (deko3d.ini bench=1 benchhour=H): once the clock runs it is set to hour H, to measure evening and night scenes
+	// without playing through the day. Never in a normal run
+	if ( !s_bBenchHourSet )
+	{
+		s_bBenchHourSet  = TTRUE;
+		const TINT iHour = Switch_GetIniInt( "bench", 0 ) ? Switch_GetIniInt( "benchhour", -1 ) : -1;
+		if ( iHour >= 0 && iHour < 24 ) SetTime( TUINT8( iHour ), 0, 0, TFALSE, TTRUE );
+	}
+#endif
 
 	if ( m_flSecondTimer >= 1.0f )
 		m_flSecondTimer -= 1.0f;

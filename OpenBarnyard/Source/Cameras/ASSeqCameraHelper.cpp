@@ -324,7 +324,8 @@ TBOOL ASSeqCameraHelper::OnSequenceEvent( TINT a_iEvent, const void* a_pEventDat
 		else if ( TStringManager::String8Compare( pEvent->szCommand, "anim_FOV" ) == 0 )
 		{
 			// NOTE: "anim_FOV" uses the third argument, at +0x18
-			const TCHAR* szDuration = *TREINTERPRETCAST( const TCHAR* const*, TUINTPTR( a_pEventData ) + 0x18 );
+			// Barnyard-NX: the slot is a 32-bit TPtr32, reading a native pointer there read 8 bytes of garbage
+			const TCHAR* szDuration = *TREINTERPRETCAST( const TPtr32<const TCHAR>*, TUINTPTR( a_pEventData ) + 0x18 );
 
 			TFLOAT fFrom     = TFLOAT( atof( pEvent->szArgument1 ) );
 			TFLOAT fTo       = TFLOAT( atof( pEvent->szArgument2 ) );

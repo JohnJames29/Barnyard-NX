@@ -81,7 +81,7 @@ TPSTRING8_DECLARE( yukobject );
 #define CT_VEC4( FIELD )       ( *TREINTERPRETCAST( Toshi::TVector4*, &( FIELD ) ) )
 #define CT_PTR( TYPE, FIELD )  ( TREINTERPRETCAST( TYPE*, ( FIELD ) ) )
 #define CT_LIST( FIELD )       ( *TREINTERPRETCAST( Toshi::T2GenericSList*, &( FIELD ) ) )
-#define CT_AT( TYPE, OFFSET )  ( TREINTERPRETCAST( TYPE*, TREINTERPRETCAST( TUINT8*, this ) + ( OFFSET ) ) )
+
 #define CT_UNIT( NODE, FIELD ) ( TREINTERPRETCAST( AAnimatedUnit*, ( NODE )->FIELD ) )
 
 
@@ -153,7 +153,7 @@ CT_WORD ACowTippingMiniGameState::SelectAmmoList()
 // $Barnyard: FUNCTION 004a7560
 static TVector4* FUN_004a7560( TVector4* a_pOut, ACowTippingMiniGameState::Cow* a_pRecord, TINT a_iIndex )
 {
-	*a_pOut = TREINTERPRETCAST( TVector4*, TREINTERPRETCAST( TUINT8*, a_pRecord ) + 0x68 )[ a_iIndex ];
+	*a_pOut = ( &a_pRecord->vSpinePosition )[ a_iIndex ]; // Barnyard-NX: was the 32-bit offset +0x68, Cow holds a pointer
 	return a_pOut;
 }
 
@@ -238,7 +238,7 @@ void ACowTippingMiniGameState::FlagAimableUnits( CT_WORD a_iUnk1, CT_WORD a_iUnk
 	{
 		Enemy* pNode = TREINTERPRETCAST( Enemy*, pIt );
 
-		if ( TREINTERPRETCAST( TUINT8*, pNode )[ 0x4e ] == 0 && ( pNode->eType != Enemy::ENEMYTYPE_COYOTE || pNode->iHits < 1 ) )
+		if ( !pNode->bUnk4E && /* Barnyard-NX: was the 32-bit offset +0x4e */ ( pNode->eType != Enemy::ENEMYTYPE_COYOTE || pNode->iHits < 1 ) )
 			CT_UNIT( pNode, pUnit )->AddFlags( AUnit::FLAGS_MILK_TARGET );
 	}
 
@@ -1249,7 +1249,7 @@ void ACowTippingMiniGameState::UpdateAiming( TFLOAT a_fUnk1, CT_WORD a_iUnk2 )
 		{
 			// Not locked, find the closest thing to the aiming ray
 			TFLOAT   fClosest = 0.0f;
-			TINT     iEnemy   = FindEnemyNearRay( &vRayOrigin.x, &fClosest, CT_FLOAT_BITS( m_fNearRayRadius ), m_fAimLockDistance );
+			CT_WORD  iEnemy   = FindEnemyNearRay( &vRayOrigin.x, &fClosest, CT_FLOAT_BITS( m_fNearRayRadius ), m_fAimLockDistance );
 			TVector4 vPosition;
 
 			if ( iEnemy )
@@ -1259,7 +1259,7 @@ void ACowTippingMiniGameState::UpdateAiming( TFLOAT a_fUnk1, CT_WORD a_iUnk2 )
 			}
 			else
 			{
-				TINT iKid = FindKidNearRay( TREINTERPRETCAST( CT_WORD, &vRayOrigin ), &fClosest, CT_FLOAT_BITS( m_fNearRayRadius ), m_fAimLockDistance );
+				CT_WORD iKid = FindKidNearRay( TREINTERPRETCAST( CT_WORD, &vRayOrigin ), &fClosest, CT_FLOAT_BITS( m_fNearRayRadius ), m_fAimLockDistance );
 
 				if ( iKid )
 				{
@@ -1553,8 +1553,7 @@ void ACowTippingMiniGameState::KidFireTomato( void* a_pUnk1 )
 
 	pProjectile->pObject->GetModelInstance()->SetTranslation( vPosition.AsVector3() );
 
-	TREINTERPRETCAST( TUINT8*, pProjectile )
-	[0x49]                 = 0;
+	pProjectile->bHit      = TFALSE; // Barnyard-NX: was the 32-bit offset +0x49, on ARM64 it hit fScale
 	pProjectile->pThrower  = pNode->pUnit;
 	pProjectile->iGrowType = 6;
 }
@@ -1606,7 +1605,7 @@ void ACowTippingMiniGameState::UpdateShooter( TFLOAT a_fUnk1 )
 	if ( !pShooter->GetAnimatableObject()->IsAnimationPlanned( TPS8( distress_idle ) ) &&
 	     !pShooter->GetAnimatableObject()->IsAnimPlaying( TPS8( distress_idle ), 0.0f ) )
 	{
-		TINT iEnemy = FindClosestEnemyXZ( TREINTERPRETCAST( CT_WORD, &vPosition ), m_fKidTargetRadius );
+		CT_WORD iEnemy = FindClosestEnemyXZ( TREINTERPRETCAST( CT_WORD, &vPosition ), m_fKidTargetRadius );
 
 		if ( iEnemy )
 		{

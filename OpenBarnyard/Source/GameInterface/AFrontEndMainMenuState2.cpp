@@ -28,6 +28,79 @@
 #include "Helpers/APlayerProgress.h"
 #include "AOptionsState.h"
 #include "Cameras/ACameraManager.h"
+#include "MiniGame/AMiniGameManager.h"
+#include "Player/APlayerProfileManager.h"
+#include "Helpers/AWeatherManager.h"
+#include "Helpers/AGameTimeManager.h"
+#include "FX/AGameTimeFXManager.h"
+
+#if defined( TOSHI_SKU_SWITCH ) && !defined( TOSHI_FINAL )
+#  include "Platform/Switch/TSwitch.h"
+#  include <ctype.h>
+
+// Barnyard-NX benchmark: deko3d.ini "autobench=<part of a minigame's name>,<variant>" starts that minigame from the
+// first main menu, the way Antics > Debug Minigames does, with the same morning and clear weather. For repeatable
+// measurements (the same scene each run) without going through the menus. Off unless the line is there.
+static void BnxStartAutoBench()
+{
+	char szPath[ 256 ];
+	snprintf( szPath, sizeof( szPath ), "%s/deko3d.ini", Switch_GetWriteRoot() );
+
+	FILE* pFile = fopen( szPath, "r" );
+	if ( !pFile ) return;
+
+	char szName[ 64 ] = "";
+	int  iVariant     = 0;
+	char szLine[ 128 ];
+	while ( fgets( szLine, sizeof( szLine ), pFile ) )
+		if ( sscanf( szLine, "autobench=%63[^,\r\n],%d", szName, &iVariant ) >= 1 ) break;
+	fclose( pFile );
+
+	if ( !szName[ 0 ] ) return;
+
+	auto ContainsNoCase = []( const char* a_szText, const char* a_szPart ) {
+		for ( ; *a_szText; a_szText++ )
+		{
+			const char* a = a_szText;
+			const char* b = a_szPart;
+			while ( *a && *b && tolower( *a ) == tolower( *b ) ) a++, b++;
+			if ( !*b ) return true;
+		}
+		return false;
+	};
+
+	AMiniGameManager* pManager = AMiniGameManager::GetSingleton();
+	for ( TINT i = 0; i < pManager->GetTotalNumMiniGames(); i++ )
+	{
+		AMiniGame* pMiniGame = pManager->GetMiniGame( i );
+		if ( !ContainsNoCase( pMiniGame->GetName().GetString(), szName ) || !pMiniGame->GetGameStateClass() ) continue;
+
+		Switch_LogDiagnostic( "autobench", "Starting minigame %d (%s), variant %d\n", i, pMiniGame->GetName().GetString(), iVariant );
+
+		AWeatherManager::GetSingleton()->SetCurrentWeather( AWeatherManager::WEATHERTYPE_NORMAL );
+		AWeatherManager::GetSingleton()->LockToCurrentWeatherType( TFALSE );
+		AGameTimeManager::GetSingleton()->ChangePhaseOfDay( AGameTimeManager::DAYPHASE_MORNING, TTRUE, TTRUE );
+		AGameTimeFXManager::GetSingleton()->SetDayPhase( AGameTimeManager::DAYPHASE_MORNING, TFALSE, 0.0f );
+
+		// The character selection would set the player's cow; the benchmark is the boy, as chosen there by default
+		APlayerProfileManager::GetSingleton()->SetMainGender( APlayerProfile::GENDER_MALE );
+		// The player set as Antics > Debug Minigames makes it (AFrontEndMiniGameState2): one human player on the main
+		// controller, then the AI players. Golf (no human, no ball) and the car chase crashed without it
+		APlayerSet* pMiniGameSet = APlayerManager::GetSingleton()->GetMiniGamePlayerSet();
+		pMiniGameSet->AddHumanPlayer( AInputHandler::GetSingleton()->GetMainController(), -1 );
+		pMiniGameSet->MakeTeamsFair();
+		pManager->MakeValidMiniGamePlayerSet( i );
+		pMiniGameSet->FinishUpAddingAIs();
+		pManager->SetMiniGameVariant( iVariant );
+		AGameLoader::SetTransitionToMiniGame( i, TFALSE );
+		return;
+	}
+
+	Switch_LogDiagnostic( "autobench", "No playable minigame matches '%s'\n", szName );
+	for ( TINT i = 0; i < pManager->GetTotalNumMiniGames(); i++ )
+		Switch_LogDiagnostic( "autobench", "  %d: %s\n", i, pManager->GetMiniGame( i )->GetName().GetString() );
+}
+#endif
 #include "Cameras/ABoneAttachCameraHelper.h"
 #include "Assets/AKeyFrameLibraryManager.h"
 
@@ -375,6 +448,15 @@ void AFrontEndMainMenuState2::OnActivate()
 			}
 		}
 	}
+
+#if defined( TOSHI_SKU_SWITCH ) && !defined( TOSHI_FINAL )
+	static TBOOL s_bAutoBenchChecked = TFALSE;
+	if ( !s_bAutoBenchChecked )
+	{
+		s_bAutoBenchChecked = TTRUE;
+		BnxStartAutoBench();
+	}
+#endif
 }
 
 // $Barnyard: FUNCTION 00408ea0
@@ -430,7 +512,7 @@ void AFrontEndMainMenuState2::OnMenuClose()
 			pPushGameState = new AFrontEndBonusState( AFrontEndBonusState::MODE_BONUSES );
 			break;
 		case FRONTENDBUTTON_ANTICS:
-#ifdef BARNYARD_COMMUNITY_PATCH
+#if defined( BARNYARD_COMMUNITY_PATCH ) && !( defined( TOSHI_SKU_SWITCH ) && defined( TOSHI_FINAL ) )
 			// Development (frontend.antics): the developer menu (AFrontEndDebugState, from the PS2 build) or the
 			// abandoned player count selection test (AFrontEndPlayersState, from the original source)
 			if ( AGameLoader::ms_iDevFrontEndAntics == AGameLoader::DEVANTICS_DEBUGMENU )
@@ -444,7 +526,7 @@ void AFrontEndMainMenuState2::OnMenuClose()
 				pPushGameState = new AFrontEndPlayersState();
 				break;
 			}
-#endif // BARNYARD_COMMUNITY_PATCH
+#endif
 
 			// Choose the character, then the minigame
 			pPushGameState = new AFrontEndCharacterSelectState( TTRUE, TFALSE, TFALSE );

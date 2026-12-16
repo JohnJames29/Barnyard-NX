@@ -15,8 +15,8 @@ obtained copy of the Windows PC version of Barnyard (2006).
 ---
 
 **Native Nintendo Switch port of Barnyard (2006)**, built on the [OpenBarnyard](https://github.com/InfiniteC0re/OpenBarnyard)
-decompilation: 30 FPS gameplay at native 1080p docked and 720p handheld, Nintendo Switch controls, and optional graphics
-settings.
+decompilation, with native deko3d rendering at 1080p docked and 720p handheld, Nintendo Switch controls, and adjustable
+graphics settings.
 
 ## 📥 Install with the web installer
 
@@ -46,12 +46,12 @@ checksums, separates warnings from real problems, and lists the languages found.
 
 Use the installer again. Choose **Update the program only** if your `Data` folder is already on the SD card; the package
 then holds only the program and its small extra files. Saves (`Save`) and graphics settings (`graphics.ini`) are never
-part of a package, so updating keeps them.
+part of a package, so updating from v0.92.0 keeps them.
 
 ## 🎮 Features
 
 - Original Barnyard gameplay, graphics, music, dialogue and sound effects.
-- Native ARM64 execution with OpenGL rendering.
+- Native ARM64 execution and native deko3d rendering.
 - Nintendo Switch controls and Switch button prompts throughout the game.
 - Saving and loading, compatible with existing saves.
 - Automatic switching between 1080p docked and 720p handheld.
@@ -61,33 +61,24 @@ part of a package, so updating keeps them.
   - Performance, Original, Enhanced and Custom presets.
   - Selectable 30 FPS and 60 FPS limits.
   - Optional FPS counter.
-  - Adjustable render distance, grass detail and internal resolution.
+  - Adjustable render distance up to 150%, high grass detail and internal resolution.
   - Anisotropic filtering up to 16x and 4x MSAA.
 
 ## 🚀 Performance
 
-Tested on Nintendo Switch OLED.
+**Stable 60 FPS in both docked and handheld modes at stock clocks, including the Enhanced graphics preset. No overclocking required.**
 
-| Graphics preset | GPU clock | Performance |
-|---|---|---|
-| Original (30 FPS limit) | Stock | Stable 30 FPS |
-| Original (60 FPS limit) | Stock | 40–52 FPS, occasionally 60 |
-| Original | 537 MHz | Stable 60 FPS |
-| Enhanced | Stock | Mostly 30 FPS, occasional drops to 20–25 FPS |
-| Enhanced | 614 MHz | Stable 30 FPS |
-
-CPU and RAM remained at stock frequencies during the GPU-only overclock tests.
-
-Overclocking is optional. Original graphics at 30 FPS remains the recommended default.
+Tested on Nintendo Switch OLED. Choose **Options → Graphics → Frame Rate Limit → 60 FPS** to enable native 60 FPS gameplay.
+The 30 FPS setting remains available, and existing installations keep their chosen limit.
 
 ## 📋 Changelog
 
-See [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Latest: **0.92.0**, with graphics settings, language selection, improved Switch
-button prompts and the web installer.
+See [`docs/CHANGELOG.md`](docs/CHANGELOG.md). **v1.0.0** adds native deko3d rendering, more responsive controls, smoother
+frame pacing, improved audio streaming and terrain fixes.
 
 ## 🔧 Building from source
 
-The Switch build needs devkitPro (devkitA64, libnx, `switch-cmake`, `switch-sdl2`, `switch-mesa`, `switch-glad`):
+The Switch build needs devkitPro (devkitA64, libnx, `switch-cmake`, `switch-sdl2` and `deko3d`).
 
 ```sh
 cmake -S nx -B build-switch-final -G 'Unix Makefiles' -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake -DCMAKE_BUILD_TYPE=Release -DBNX_FINAL=ON
@@ -111,7 +102,10 @@ build does not.
 - **[OpenBarnyard](https://github.com/InfiniteC0re/OpenBarnyard)** decompilation by InfiniteC0re, AdventureT and contributors:
   the foundation of this port, including its portable FMOD and Bink implementations.
 - **Switch button glyphs:** [Kenney](https://kenney.nl) Input Prompts (CC0).
-- **Homebrew tools:** devkitPro, libnx, SDL2 and Mesa for Switch, and the Switch homebrew community.
+- **Homebrew tools:** devkitPro, libnx, SDL2, deko3d and uam. See the [third-party notices](docs/third-party-notices.md)
+  for renderer references and attribution.
+- **ChanseyIsTheBest** provided valuable technical references for rendering, performance optimization and frame pacing.
+  [Renut Ultimate Base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base) · [Switch porting documentation](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base/tree/main/docs)
 - The installer website takes ideas from Chansey's installer for its Switch ports. It shares no code with it.
 - **Nintendo Switch port:** JohnJames.
 

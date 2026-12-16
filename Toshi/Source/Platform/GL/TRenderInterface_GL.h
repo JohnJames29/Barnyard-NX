@@ -313,6 +313,26 @@ public:
 	// The capture copies the next frame before it's presented
 	void SetPendingCapture( TRenderCaptureGL* a_pCapture ) { m_pPendingCapture = a_pCapture; }
 
+#ifdef BNX_DEKO3D
+	// Barnyard-NX deko3d renderer (Toshi/Source/Platform/DK/TRenderInterface_DK.cpp): the same interface, drawn
+	// with deko3d. GL handles (GLuint) are ids of its own buffers, textures and programs; GL enums are translated.
+
+	// The back buffer as RGBA rows, bottom row first like glReadPixels. Waits for the GPU
+	TBOOL ReadBackBuffer( TUINT8* a_pPixels );
+
+	// The renderer's counters for the log (frames, draws, binds, uploads, memory)
+	void LogStats( const TCHAR* a_szTag );
+
+	// Shows a texture fitted to the screen for one frame (the legal notice); a_uiTexture's rows are stored top first
+	TBOOL DKShowImage( TUINT32 a_uiTexture, TINT a_iImageWidth, TINT a_iImageHeight );
+
+	// The sky's draws between these two calls are recorded, at the far plane, and drawn just before the first later
+	// draw that isn't opaque and depth writing (or anything else that touches the target): the opaque scene hides the
+	// sky from the depth test, so its fullscreen layers are shaded only where they show (deko3d.ini skydefer)
+	void BeginSkyCapture();
+	void EndSkyCapture();
+#endif
+
 	// The states a D3D8 state block of TGLFont records
 	struct STATEBLOCK
 	{
@@ -341,6 +361,43 @@ public:
 	const TMatrix44& GetTransform( TRANSFORM a_eTransform ) const { return m_aTransforms[ a_eTransform ]; }
 	void             SetTexture( TUINT a_uiStage, GLuint a_uiTexture );
 	GLuint           GetTexture( TUINT a_uiStage ) const { return m_auiCurrentTextures[ a_uiStage ]; }
+
+	// The texture, filters and addressing of a texture stage, to give other stages the same sampling
+	struct TEXTURESTAGE
+	{
+		GLuint         uiTexture;
+		TEXTUREFILTER  eMinFilter;
+		TEXTUREFILTER  eMagFilter;
+		TEXTUREFILTER  eMipFilter;
+		ADDRESSINGMODE eAddressU;
+		ADDRESSINGMODE eAddressV;
+	};
+
+	void GetTextureStage( TUINT a_uiStage, TEXTURESTAGE& a_rStage ) const
+	{
+		a_rStage.uiTexture  = m_auiCurrentTextures[ a_uiStage ];
+		a_rStage.eMinFilter = m_aMinFilters[ a_uiStage ];
+		a_rStage.eMagFilter = m_aMagFilters[ a_uiStage ];
+		a_rStage.eMipFilter = m_aMipFilters[ a_uiStage ];
+		a_rStage.eAddressU  = m_aAddressU[ a_uiStage ];
+		a_rStage.eAddressV  = m_aAddressV[ a_uiStage ];
+	}
+
+	void SetTextureStage( TUINT a_uiStage, const TEXTURESTAGE& a_rStage )
+	{
+		m_auiCurrentTextures[ a_uiStage ] = a_rStage.uiTexture;
+
+		if ( m_aMinFilters[ a_uiStage ] != a_rStage.eMinFilter || m_aMagFilters[ a_uiStage ] != a_rStage.eMagFilter || m_aMipFilters[ a_uiStage ] != a_rStage.eMipFilter ||
+		     m_aAddressU[ a_uiStage ] != a_rStage.eAddressU || m_aAddressV[ a_uiStage ] != a_rStage.eAddressV )
+		{
+			m_aMinFilters[ a_uiStage ] = a_rStage.eMinFilter;
+			m_aMagFilters[ a_uiStage ] = a_rStage.eMagFilter;
+			m_aMipFilters[ a_uiStage ] = a_rStage.eMipFilter;
+			m_aAddressU[ a_uiStage ]   = a_rStage.eAddressU;
+			m_aAddressV[ a_uiStage ]   = a_rStage.eAddressV;
+			m_uiDirtySamplers |= 1 << a_uiStage;
+		}
+	}
 	void             SetTextureOp( TEXTUREOP a_eTextureOp ) { m_eTextureOp = a_eTextureOp; }
 	void             SetTextureMinFilter( TUINT a_uiStage, TEXTUREFILTER a_eFilter );
 	void             SetTextureMagFilter( TUINT a_uiStage, TEXTUREFILTER a_eFilter );
@@ -353,6 +410,14 @@ public:
 	void SetZEnable( TBOOL a_bEnable ) { m_oCurrentDepth.bDepthEnable = a_bEnable; }
 	void SetZWriteEnable( TBOOL a_bEnable ) { m_oCurrentDepth.bDepthWrite = a_bEnable; }
 	void SetZFunc( GLenum a_eFunc ) { m_oCurrentDepth.DepthFunc = a_eFunc; }
+
+	// Barnyard-NX: true when draws in the current state give the same image in any order: depth tested with LESS or
+	// LEQUAL and written, no blending, no stencil (only fragments at exactly the same depth could differ)
+	TBOOL IsDrawOrderFree() const
+	{
+		return m_oCurrentDepth.bDepthEnable && m_oCurrentDepth.bDepthWrite && !m_oCurrentDepth.bStencilEnable && !m_oCurrentBlend.bBlendEnable &&
+		    ( m_oCurrentDepth.DepthFunc == GL_LESS || m_oCurrentDepth.DepthFunc == GL_LEQUAL );
+	}
 	void SetAlphaTestEnable( TBOOL a_bEnable ) { m_bAlphaTestEnable = a_bEnable; }
 	void SetAlphaFunc( GLenum a_eFunc ) { m_eAlphaFunc = a_eFunc; }
 	void SetAlphaRef( TUINT8 a_uiRef ) { m_uiAlphaRef = a_uiRef; }
@@ -550,6 +615,14 @@ private:
 	TFLOAT    m_fFogEnd;
 
 	TBOOL m_bS3TCSupported;
+
+#ifdef BNX_DEKO3D
+	struct DKSTATE* m_pDK = TNULL;
+	void           DKFlushState();
+	void           DKBindBackBuffer();
+	void           DKPresent();
+	void           DKDrawFullscreen( TUINT32 a_uiTexture, TINT a_iTargetWidth, TINT a_iTargetHeight, TFLOAT a_fU0, TFLOAT a_fV0, TFLOAT a_fU1, TFLOAT a_fV1, TINT a_iX, TINT a_iY, TINT a_iW, TINT a_iH );
+#endif
 };
 
 TSINGLETON_DECLARE_INHERITED_ALIAS( TRenderInterface, TRenderGLInterface, RenderGL );

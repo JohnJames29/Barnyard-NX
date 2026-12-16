@@ -64,6 +64,10 @@ private:
 	TBOOL CollideSphereImpl( ACollisionObject* a_pObstacle, const Toshi::TVector4& a_rcCenter, TFLOAT& a_rfDistance, Toshi::TVector4& a_rNormal );
 	TBOOL ReciprocateSweptSphereImpl( TFLOAT a_fRadius, TFLOAT& a_rfDistance, const Toshi::TVector4& a_rcDirection, const Toshi::TVector4& a_rcCenter, Toshi::TVector4& a_rNormal, TFLOAT a_fMaxStepHeight, TFLOAT& a_rfStepHeight );
 
+public:
+	Toshi::TTransformObject& GetTransformObject() { return m_oTransform; }
+
+private:
 	// Makes the model instance use m_oTransform (inlined at the start of every test)
 	void UseTransform();
 

@@ -27,7 +27,12 @@ TOSHI_NAMESPACE_USING
 // NOTE: GetClass 00652580, CreateObject 00652590, CreateObjectInPlace 00652610
 TDEFINE_CLASS_NORUNTIME( SaveLoadSKU );
 
+#if defined( TOSHI_SKU_SWITCH ) && defined( TOSHI_FINAL ) && defined( BNX_DEV_ROOT )
+// Release-mode hardware validation preserves the existing development save too.
+static constexpr const TCHAR* s_szSaveFileName = "savedata-validation.by";
+#else
 static constexpr const TCHAR* s_szSaveFileName = "savedata.by"; // 0x00779940
+#endif
 
 // Text ids of the messages
 static constexpr TINT TEXT_LOADING     = 1463;

@@ -67,8 +67,6 @@ TPSTRING8_DECLARE( in );
 // Reinterprets a provisional field as another type (e.g. 4 consecutive fields as a vector)
 #define CT_AS( TYPE, FIELD ) ( *TREINTERPRETCAST( TYPE*, &( FIELD ) ) )
 
-// A field of an embedded HUD object that has no accessor yet
-#define CT_RAW( TYPE, OFFSET ) ( *TREINTERPRETCAST( TYPE*, TREINTERPRETCAST( TUINTPTR, this ) + ( OFFSET ) ) )
 
 // The camera settings of the current stage
 #define CT_CAMERA ( m_aCameraSettings[ m_aStages[ m_iStage ].iCameraSettings ] )
@@ -758,7 +756,7 @@ void ACowTippingMiniGameState::ResetGame()
 
 	TFLOAT fFill = TFLOAT( m_iNumObjects + 45 ) / TFLOAT( m_iNumObjects + 45 );
 	TMath::Clip( fFill, 0.0f, 1.0f );
-	CT_RAW( TFLOAT, 0xf404 ) = fFill; // m_oButtonSlamHud +0x48c (m_fTargetValue)
+	m_oButtonSlamHud.m_fTargetValue = fFill; // Barnyard-NX: was a raw 32-bit offset (0xf404)
 
 	m_iMaxAmmo          = m_iStartAmmo;
 	m_fCoyoteTimer      = m_fCoyoteInterval;
@@ -910,6 +908,9 @@ TBOOL ACowTippingMiniGameState::LoadData()
 	if ( oTRB.Load( "Data\\MinigameData\\CowTipping\\CowTipping.trb", 0 ) != TTRB::ERROR_OK )
 		return TFALSE;
 
+	// Barnyard-NX: both blocks are runs of 4-byte members, the layout has to match the 32-bit one
+	static_assert( offsetof( ACowTippingMiniGameState, m_iStartScore ) + 0xEC == offsetof( ACowTippingMiniGameState, m_fUnk_00C98 ) );
+	static_assert( offsetof( ACowTippingMiniGameState, m_fUnk_00C98 ) + 0x420 <= offsetof( ACowTippingMiniGameState, m_aModelNames ) );
 	TUtil::MemCopy( &m_fUnk_00C98, oTRB.GetSymbolAddress( "Floats" ), 0x420 );
 	TUtil::MemCopy( &m_iStartScore, oTRB.GetSymbolAddress( "Ints" ), 0xEC );
 
@@ -1087,7 +1088,7 @@ void ACowTippingMiniGameState::UpdateUnkHud_0EC58( TFLOAT a_fDeltaTime )
 	{
 		// NOTE: the string isn't used
 		ALocaleManager::Interface()->GetString( 589 );
-		CT_RAW( TFLOAT, 0xeda0 ) = 5.0f; // m_oRaccoonWarning +0x148 (m_fPulseSpeed)
+		m_oRaccoonWarning.m_fPulseSpeed = 5.0f; // Barnyard-NX: was a raw 32-bit offset (0xeda0)
 		m_bShootHintShown        = TFALSE;
 	}
 }
@@ -1412,7 +1413,7 @@ void ACowTippingMiniGameState::TakeNextProjectile()
 		if ( rPlayer.iPowerUp0Shots == 0 )
 			rPlayer.iPowerUp0Shots = m_iPowerUp0Shots;
 
-		CT_RAW( TFLOAT, 0x58b0 ) = TFLOAT( rPlayer.iPowerUp0Shots-- ) / TFLOAT( m_iPowerUp0Shots ); // m_oAmmoCounter +0xdc (m_fLastIconState)
+		m_oAmmoCounter.m_fLastIconState = TFLOAT( rPlayer.iPowerUp0Shots-- ) / TFLOAT( m_iPowerUp0Shots ); // Barnyard-NX: was a raw 32-bit offset (0x58b0)
 
 		if ( m_aPlayers[ m_iCurrentPlayer ].iPowerUp0Shots <= 0 )
 			m_aProjectileLists[ m_iProjectileType ].iAmmo--;

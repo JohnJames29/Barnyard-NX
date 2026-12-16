@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Render/ARenderer.h"
 #include "ATreeManager.h"
 #include "AOptions.h"
 #include "Terrain/ATerrainInterface.h"
@@ -21,6 +22,41 @@
 #include <Core/TMemoryDebugOn.h>
 
 TOSHI_NAMESPACE_USING
+
+#ifdef TOSHI_SKU_SWITCH
+#  include "Platform/Switch/TSwitch.h"
+
+// Barnyard-NX: the trees' visibility test, as for the static instances (AInstanceManager.cpp): the bounding sphere and
+// the locator section of every tree are gathered once into a packed array in the list's order, and the per-frame loop
+// does the same tests in the same order with the same floats. deko3d.ini packedcull applies to both (0 the original
+// loop, 2 both and compare, 3 alternate for timing).
+namespace
+{
+constexpr TUINT16 BNXTREE_NO_SECTION   = 0xFFFF;
+constexpr TINT    BNXTREE_MAX_SECTIONS = 1024;
+
+struct BnxCullTree
+{
+	TSphere                     oSphere;
+	ATreeManager::TreeInstance* pTree;
+	TUINT16                     uiSection;
+};
+
+BnxCullTree                s_aBnxTrees[ ATreeManager::MAX_INSTANCES ];
+TINT                       s_iBnxTreeCount     = 0;
+TBOOL                      s_bBnxTreeValid     = TFALSE;
+TUINT32                    s_uiBnxTreeVersion  = 1;
+TUINT32                    s_uiBnxTreeBuilt    = 0;
+const ATerrainLocatorList* s_pBnxTreeLocators  = TNULL;
+const void*                s_pBnxTreeVISHeader = TNULL;
+TINT                       s_iBnxTreeNumVIS    = -1;
+TINT                       s_iBnxTreeMode      = -1;
+} // namespace
+
+#  define BNX_TREES_CHANGED() ( s_uiBnxTreeVersion++ )
+#else
+#  define BNX_TREES_CHANGED()
+#endif
 
 // $Barnyard: FUNCTION 005efdf0
 ATreeManager::ATreeManager()
@@ -58,6 +94,7 @@ ATreeManager::~ATreeManager()
 // $Barnyard: FUNCTION 005ee7f0
 void ATreeManager::Destroy()
 {
+	BNX_TREES_CHANGED();
 #ifdef BARNYARD_COMMUNITY_PATCH
 	ms_uiVersion++;
 #endif
@@ -155,6 +192,7 @@ void ATreeManager::SetCollisionEnabled( TBOOL a_bEnable )
 // $Barnyard: FUNCTION 005ee170
 TBOOL ATreeManager::Initialise()
 {
+	BNX_TREES_CHANGED();
 #ifdef BARNYARD_COMMUNITY_PATCH
 	ms_uiVersion++;
 #endif
@@ -294,6 +332,7 @@ TBOOL ATreeManager::Initialise()
 // $Barnyard: FUNCTION 005ee8e0
 void ATreeManager::CreateInstances( ATerrainLocatorList* a_pLocatorList )
 {
+	BNX_TREES_CHANGED();
 #ifdef BARNYARD_COMMUNITY_PATCH
 	ms_uiVersion++;
 #endif
@@ -558,6 +597,7 @@ static ATreeManager::TreeInstanceRenderData s_aInstanceMatrices[ MAX_RENDERED_IN
 // $Barnyard: FUNCTION 005ef2b0
 void ATreeManager::DestroyInstances( ATerrainLocatorList* a_pLocatorList )
 {
+	BNX_TREES_CHANGED();
 #ifdef BARNYARD_COMMUNITY_PATCH
 	ms_uiVersion++;
 #endif
@@ -680,6 +720,7 @@ void ATreeManager::Render()
 #endif
 
 	TINT iNumLocatorsToRender = 0;
+	BNX_SUB_START( uiBnxTick );
 
 	// Reset render data
 	for ( TINT i = 0; i < m_iNumTrunks * 2; i++ )
@@ -751,6 +792,7 @@ void ATreeManager::Render()
 	}
 
 	TASSERT( uiNumSectionsToRender < MAX_SECTIONS );
+	BNX_SUB( BNXSUB_TREE_SECTIONS, uiBnxTick );
 
 	// Do culling
 	TFLOAT fRenderDistanceSq    = m_fRenderDistance * m_fRenderDistance;
@@ -784,10 +826,84 @@ void ATreeManager::Render()
 		TUINT8 uiLightId;
 	} aLocatorRenderData[ MAX_RENDERED_INSTANCES ];
 
-	if ( !m_llUsedTreeInstances.IsEmpty() )
-	{
-		TINT iInstanceIndex = 0;
+	TINT iInstanceIndex = 0;
 
+	// The tests of one tree in a visible section and its entry in the render data. FALSE when the data is full
+	auto TestAndAddTree = [ & ]( TreeInstance* pTreeInstance, const TSphere& boundingVolume ) -> TBOOL {
+		const TUINT      uiInstanceLocatorId = pTreeInstance->uiLocatorId;
+		ATerrainLocator* pLocators           = pTreeInstance->pLocatorList->GetHeader()->pLocators;
+		ATerrainLocator* pLocator            = &pLocators[ uiInstanceLocatorId ];
+		TFLOAT           fScale              = pLocator->GetScale();
+
+		BNX_COUNT( BNXCOUNT_TREES_TESTED, 1 );
+		TFLOAT fDistanceSq = TVector4::DistanceSq( boundingVolume.AsVector4(), vecViewPos );
+
+		if ( fDistanceSq < fRenderDistanceSq )
+		{
+			BNX_COUNT( BNXCOUNT_TREES_IN_RANGE, 1 );
+			const TBOOL bIsLocatorFar = fLODSwitchDistanceSq <= fDistanceSq;
+
+			if ( TRenderContext::CullSphereToFrustumSimple( boundingVolume, pRenderContext->GetWorldPlanes(), 6 ) &&
+			     ( !bIsLocatorFar || bIsLocatorFar ) // yeah, that's stupid, but it's probably a leftover from testing
+			)
+			{
+				// Get transform of this locator
+				TMatrix44 matLocator;
+				pLocator->GetMatrix( matLocator );
+
+				// Go render if exceeded the max limit of instances to render
+				if ( iInstanceIndex >= MAX_RENDERED_INSTANCES )
+					return TFALSE;
+
+				TreeInstanceRenderData* pInstanceRenderData = &s_aInstanceMatrices[ iInstanceIndex ];
+				TINT                    iRenderDataIndex    = pTreeInstance->iTrunkIndex * 2;
+
+				// Use second LOD if the locator is away
+				if ( bIsLocatorFar ) iRenderDataIndex += 1;
+
+				aLocatorRenderData[ iNumLocatorsToRender ].uiFlags  = pLocators[ uiInstanceLocatorId ].GetFlags1();
+				aLocatorRenderData[ iNumLocatorsToRender ].uiUnused = 0x3F;
+
+				// Get list of lights
+				TLightIDList oLightIdList;
+				pGlowViewport->GetInfluencingLightIDs( boundingVolume, oLightIdList );
+
+				aLocatorRenderData[ iNumLocatorsToRender ].uiFlags |= pTreeInstance->iColor << 4;
+				aLocatorRenderData[ iNumLocatorsToRender ].uiLightId = oLightIdList[ 0 ];
+
+				iNumLocatorsToRender += 1;
+				iInstanceIndex += 1;
+				BNX_COUNT( BNXCOUNT_TREES_DRAWN, 1 );
+
+				// Build instance matrix
+				TMatrix44 matTransform;
+				matTransform.Multiply( matGlobalTransform, matLocator );
+
+				if ( pTreeInstance->pTrunkCollision )
+				{
+					// Move the trunk's scene object to this tree, so its collision model instance follows it
+					TTransformObject& rTransform = m_pTrunks[ pTreeInstance->iTrunkIndex ].m_pSceneObject->GetTransform();
+
+					matTransform.Scale( fScale );
+					rTransform.SetMatrix( matTransform );
+					rTransform.SetScale( fScale, fScale, fScale );
+
+					pTreeInstance->pTrunkCollision->SetTransformObject( &rTransform );
+				}
+
+				pInstanceRenderData->oMatrix.Multiply( matModelView, matTransform );
+				pInstanceRenderData->oMatrix.Scale( fScale );
+
+				pInstanceRenderData->pPrev        = m_pRenderData[ iRenderDataIndex ];
+				m_pRenderData[ iRenderDataIndex ] = pInstanceRenderData;
+			}
+		}
+
+		return TTRUE;
+	};
+
+	// The original loop: every tree against every visible section's locator range. FALSE when the data is full
+	auto FillOriginal = [ & ]() -> TBOOL {
 		T2_FOREACH( m_llUsedTreeInstances, pTreeInstance )
 		{
 			TUINT uiInstanceLocatorId = pTreeInstance->uiLocatorId;
@@ -804,72 +920,150 @@ void ATreeManager::Render()
 					TFLOAT           fScale   = pLocator->GetScale();
 
 					TSphere boundingVolume( pLocator->vecPosition.x, -pLocator->vecPosition.z + pTrunk->m_fGroundOffset, pLocator->vecPosition.y, fScale * pTrunk->m_fRadius );
-					TFLOAT  fDistanceSq = TVector4::DistanceSq( boundingVolume.AsVector4(), vecViewPos );
-
-					if ( fDistanceSq < fRenderDistanceSq )
-					{
-						const TBOOL bIsLocatorFar = fLODSwitchDistanceSq <= fDistanceSq;
-
-						if ( TRenderContext::CullSphereToFrustumSimple( boundingVolume, pRenderContext->GetWorldPlanes(), 6 ) &&
-						     ( !bIsLocatorFar || bIsLocatorFar ) // yeah, that's stupid, but it's probably a leftover from testing
-						)
-						{
-							// Get transform of this locator
-							TMatrix44 matLocator;
-							pLocator->GetMatrix( matLocator );
-
-							// Go render if exceeded the max limit of instances to render
-							if ( iInstanceIndex >= MAX_RENDERED_INSTANCES )
-								goto START_RENDERING;
-
-							TreeInstanceRenderData* pInstanceRenderData = &s_aInstanceMatrices[ iInstanceIndex ];
-							TINT                    iRenderDataIndex    = pTreeInstance->iTrunkIndex * 2;
-
-							// Use second LOD if the locator is away
-							if ( bIsLocatorFar ) iRenderDataIndex += 1;
-
-							aLocatorRenderData[ iNumLocatorsToRender ].uiFlags  = pLocators[ uiInstanceLocatorId ].GetFlags1();
-							aLocatorRenderData[ iNumLocatorsToRender ].uiUnused = 0x3F;
-
-							// Get list of lights
-							TLightIDList oLightIdList;
-							pGlowViewport->GetInfluencingLightIDs( boundingVolume, oLightIdList );
-
-							aLocatorRenderData[ iNumLocatorsToRender ].uiFlags |= pTreeInstance->iColor << 4;
-							aLocatorRenderData[ iNumLocatorsToRender ].uiLightId = oLightIdList[ 0 ];
-
-							iNumLocatorsToRender += 1;
-							iInstanceIndex += 1;
-
-							// Build instance matrix
-							TMatrix44 matTransform;
-							matTransform.Multiply( matGlobalTransform, matLocator );
-
-							if ( pTreeInstance->pTrunkCollision )
-							{
-								// Move the trunk's scene object to this tree, so its collision model instance follows it
-								TTransformObject& rTransform = m_pTrunks[ pTreeInstance->iTrunkIndex ].m_pSceneObject->GetTransform();
-
-								matTransform.Scale( fScale );
-								rTransform.SetMatrix( matTransform );
-								rTransform.SetScale( fScale, fScale, fScale );
-
-								pTreeInstance->pTrunkCollision->SetTransformObject( &rTransform );
-							}
-
-							pInstanceRenderData->oMatrix.Multiply( matModelView, matTransform );
-							pInstanceRenderData->oMatrix.Scale( fScale );
-
-							pInstanceRenderData->pPrev        = m_pRenderData[ iRenderDataIndex ];
-							m_pRenderData[ iRenderDataIndex ] = pInstanceRenderData;
-						}
-					}
+					if ( !TestAndAddTree( pTreeInstance, boundingVolume ) ) return TFALSE;
 				}
 			}
 		}
+
+		return TTRUE;
+	};
+
+	if ( !m_llUsedTreeInstances.IsEmpty() )
+	{
+#ifdef TOSHI_SKU_SWITCH
+		if ( s_iBnxTreeMode < 0 ) s_iBnxTreeMode = Switch_GetIniInt( "packedcull", 1 );
+
+		if ( s_iBnxTreeMode != 0 && iLocatorsNumVISSections <= BNXTREE_MAX_SECTIONS )
+		{
+			const void* pVISHeader = iLocatorsNumVISSections > 0 ? (const void*)pLocatorList->GetVISHeader() : TNULL;
+
+			if ( s_uiBnxTreeBuilt != s_uiBnxTreeVersion || s_pBnxTreeLocators != pLocatorList || s_pBnxTreeVISHeader != pVISHeader ||
+			     s_iBnxTreeNumVIS != iLocatorsNumVISSections )
+			{
+				s_uiBnxTreeBuilt    = s_uiBnxTreeVersion;
+				s_pBnxTreeLocators  = pLocatorList;
+				s_pBnxTreeVISHeader = pVISHeader;
+				s_iBnxTreeNumVIS    = iLocatorsNumVISSections;
+				s_iBnxTreeCount     = 0;
+				s_bBnxTreeValid     = TTRUE;
+
+				T2_FOREACH( m_llUsedTreeInstances, pTreeInstance )
+				{
+					BnxCullTree& rCull = s_aBnxTrees[ s_iBnxTreeCount++ ];
+
+					Model*           pTrunk   = &m_pTrunks[ pTreeInstance->iTrunkIndex ];
+					ATerrainLocator* pLocator = &pTreeInstance->pLocatorList->GetHeader()->pLocators[ pTreeInstance->uiLocatorId ];
+					TFLOAT           fScale   = pLocator->GetScale();
+
+					rCull.oSphere   = TSphere( pLocator->vecPosition.x, -pLocator->vecPosition.z + pTrunk->m_fGroundOffset, pLocator->vecPosition.y, fScale * pTrunk->m_fRadius );
+					rCull.pTree     = pTreeInstance;
+					rCull.uiSection = BNXTREE_NO_SECTION;
+
+					for ( TINT i = 0; i < iLocatorsNumVISSections; i++ )
+					{
+						const ATerrainLocatorVISSection* pSection = &pLocatorList->GetVISHeader()->pSections[ i ];
+						if ( pTreeInstance->uiLocatorId >= pSection->uiFirstLocator && pTreeInstance->uiLocatorId < pSection->uiFirstLocator + pSection->uiNumLocators )
+						{
+							if ( rCull.uiSection != BNXTREE_NO_SECTION ) s_bBnxTreeValid = TFALSE;
+							rCull.uiSection = TUINT16( i );
+						}
+					}
+				}
+
+				Switch_LogDiagnostic( "packedcull", "%d trees, %d locator sections%s\n", s_iBnxTreeCount, iLocatorsNumVISSections,
+				                      s_bBnxTreeValid ? "" : ", overlapping sections: original loop" );
+			}
+
+			if ( s_bBnxTreeValid )
+			{
+				TBOOL abSectionVisible[ BNXTREE_MAX_SECTIONS ];
+				for ( TINT i = 0; i < iLocatorsNumVISSections; i++ )
+				{
+					const ATerrainLocatorVISSection* pSection = &pLocatorList->GetVISHeader()->pSections[ i ];
+					abSectionVisible[ i ]                     = TFALSE;
+					for ( TUINT k = 0; k < uiNumSectionsToRender; k++ )
+						if ( aSectionRenderData[ k ].uiStart == pSection->uiFirstLocator && aSectionRenderData[ k ].uiEnd == pSection->uiFirstLocator + pSection->uiNumLocators )
+							abSectionVisible[ i ] = TTRUE;
+				}
+
+				auto FillPacked = [ & ]() {
+					for ( TINT i = 0; i < s_iBnxTreeCount; i++ )
+					{
+						const BnxCullTree& rCull = s_aBnxTrees[ i ];
+						if ( iLocatorsNumVISSections != 0 && ( rCull.uiSection == BNXTREE_NO_SECTION || !abSectionVisible[ rCull.uiSection ] ) )
+							continue;
+
+						if ( !TestAndAddTree( rCull.pTree, rCull.oSphere ) ) return;
+					}
+				};
+
+				if ( s_iBnxTreeMode == 2 )
+				{
+					// Verify: packed, then the original from the same start, and compare what they wrote
+					static TreeInstanceRenderData* s_apHeads[ 2 ][ 256 ];
+					static TreeInstanceRenderData  s_aMatrices[ MAX_RENDERED_INSTANCES ];
+					static LocatorRenderData       s_aLocators[ MAX_RENDERED_INSTANCES ];
+					static TUINT32                 s_uiChecked = 0, s_uiMismatches = 0;
+
+					const TINT iSlots = TMath::Min( m_iNumTrunks * 2, 256 );
+					memcpy( s_apHeads[ 0 ], m_pRenderData, iSlots * sizeof( TreeInstanceRenderData* ) );
+
+					FillPacked();
+					const TINT iPacked = iInstanceIndex;
+					memcpy( s_apHeads[ 1 ], m_pRenderData, iSlots * sizeof( TreeInstanceRenderData* ) );
+					memcpy( s_aMatrices, s_aInstanceMatrices, iPacked * sizeof( TreeInstanceRenderData ) );
+					memcpy( s_aLocators, aLocatorRenderData, iPacked * sizeof( LocatorRenderData ) );
+
+					iInstanceIndex = iNumLocatorsToRender = 0;
+					memcpy( m_pRenderData, s_apHeads[ 0 ], iSlots * sizeof( TreeInstanceRenderData* ) );
+					FillOriginal();
+
+					const TBOOL bSame = iInstanceIndex == iPacked && !memcmp( s_apHeads[ 1 ], m_pRenderData, iSlots * sizeof( TreeInstanceRenderData* ) ) &&
+					    !memcmp( s_aMatrices, s_aInstanceMatrices, iPacked * sizeof( TreeInstanceRenderData ) ) &&
+					    !memcmp( s_aLocators, aLocatorRenderData, iPacked * sizeof( LocatorRenderData ) );
+
+					s_uiChecked++;
+					if ( !bSame && ++s_uiMismatches <= 10 )
+						Switch_LogDiagnostic( "packedcull", "tree MISMATCH at check %u: original %d trees, packed %d\n", s_uiChecked, iInstanceIndex, iPacked );
+					if ( s_uiChecked % 600 == 0 )
+						Switch_LogDiagnostic( "packedcull", "tree verify: %u frames checked, %u mismatches\n", s_uiChecked, s_uiMismatches );
+				}
+				else if ( s_iBnxTreeMode == 3 )
+				{
+					static TUINT64 s_aTicks[ 2 ];
+					static TUINT32 s_aCalls[ 2 ];
+					static TUINT32 s_uiCall = 0;
+					const TINT     iWhich   = ( s_uiCall++ / 300 ) & 1;
+
+					const TUINT64 uiStart = BnxTick();
+					if ( iWhich ) FillPacked();
+					else FillOriginal();
+					s_aTicks[ iWhich ] += BnxTick() - uiStart;
+					s_aCalls[ iWhich ]++;
+
+					if ( s_uiCall % 3000 == 0 )
+					{
+						Switch_LogDiagnostic( "packedcull", "tree A/B over %u calls: original %.3f ms, packed %.3f ms per call\n", s_uiCall,
+						                      s_aTicks[ 0 ] * 625.0 / 12.0 / 1e6 / s_aCalls[ 0 ], s_aTicks[ 1 ] * 625.0 / 12.0 / 1e6 / s_aCalls[ 1 ] );
+						s_aTicks[ 0 ] = s_aTicks[ 1 ] = 0;
+						s_aCalls[ 0 ] = s_aCalls[ 1 ] = 0;
+					}
+				}
+				else
+				{
+					FillPacked();
+				}
+
+				goto START_RENDERING;
+			}
+		}
+#endif
+
+		FillOriginal();
 	}
 
 START_RENDERING:
+	BNX_SUB( BNXSUB_TREE_FILL, uiBnxTick );
 #ifdef BARNYARD_COMMUNITY_PATCH
 	if ( ms_bDrawingHidden )
 	{
@@ -949,6 +1143,7 @@ START_RENDERING:
 				TModel*    pModel = pSceneObject->GetInstance()->GetModel();
 				TModelLOD& rLOD   = pModel->GetLOD( iLODIndex );
 
+				BNX_COUNT( BNXCOUNT_TREE_MESHES, rLOD.iNumMeshes );
 				for ( TINT k = 0; k < rLOD.iNumMeshes; k++ )
 					rLOD.ppMeshes[ k ]->Render();
 			}
@@ -980,6 +1175,7 @@ START_RENDERING:
 				TModel*    pModel = pFOBModel->m_pSceneObject->GetInstance()->GetModel();
 				TModelLOD& rLOD   = pModel->GetLOD( 0 );
 
+				BNX_COUNT( BNXCOUNT_FOB_MESHES, rLOD.iNumMeshes );
 				for ( TINT k = 0; k < rLOD.iNumMeshes; k++ )
 					rLOD.ppMeshes[ k ]->Render();
 			}
@@ -996,6 +1192,7 @@ START_RENDERING:
 	pRenderInterface->SetLightDirectionMatrix( matLightDir );
 	pRenderContext->SetAlphaBlend( 1.0f );
 	pRenderContext->SetModelViewMatrix( matModelView );
+	BNX_SUB( BNXSUB_TREE_PACKETS, uiBnxTick );
 }
 
 #ifdef BARNYARD_COMMUNITY_PATCH
